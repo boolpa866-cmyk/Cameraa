@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>생기부 문서 스캐너 v21</title>
+  <title>생기부 문서 스캐너 v22</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif; }
     body { background: #0f172a; color: #fff; height: 100vh; overflow: hidden; }
@@ -43,4 +43,417 @@
       touch-action: manipulation;
     }
     button.sub { background: #334155; font-size: 12px; padding: 8px 10px; }
-    #msg { font-size: 12px; color: #e
+    #msg { font-size: 12px; color: #e2e8f0; line-height: 1.4; word-break: break-word; }
+
+    #layer { position: fixed; inset: 0; z-index: 12; pointer-events: none; }
+    svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+    .dot {
+      position: absolute; width: 22px; height: 22px; border-radius: 50%;
+      transform: translate(-50%, -50%); border: 1.5px solid rgba(255, 255, 255, 0.78);
+      background: rgba(239, 68, 68, 0.22); pointer-events: none;
+    }
+
+    .card {
+      position: absolute; width: 224px; background: rgba(15, 23, 42, 0.95);
+      border: 1.5px solid #ef4444; border-radius: 11px; padding: 8px 10px;
+      font-size: 12px; line-height: 1.38; pointer-events: auto; touch-action: none;
+      user-select: none; -webkit-user-select: none; cursor: grab;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55);
+    }
+    .card.dragging { cursor: grabbing; z-index: 40; }
+
+    .card-top {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 4px; font-size: 10px; color: #94a3b8;
+    }
+    .copy-pill {
+      background: rgba(56, 189, 248, 0.18); color: #38bdf8;
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      padding: 2px 6px; border-radius: 5px; font-weight: 700; font-size: 10px;
+    }
+    .copy-pill.copied {
+      background: rgba(16, 185, 129, 0.25); color: #10b981;
+      border-color: rgba(16, 185, 129, 0.6);
+    }
+    .orig-txt { text-decoration: line-through; color: #94a3b8; font-size: 11px; }
+    .sug-txt { font-weight: 700; color: #fff; font-size: 12.5px; margin-top: 2px; }
+    .why-txt { color: #94a3b8; font-size: 10.5px; margin-top: 3px; }
+
+    #modal {
+      display: none; position: fixed; inset: 0; z-index: 60;
+      background: rgba(0, 0, 0, 0.85); justify-content: center; align-items: center; padding: 16px;
+    }
+    .box { background: #1e293b; padding: 16px; border-radius: 12px; width: 100%; max-width: 360px; }
+    input { width: 100%; padding: 10px; margin: 10px 0; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #fff; }
+  </style>
+</head>
+<body>
+  <video id="v" autoplay playsinline muted></video>
+  <img id="p" alt="캡처" />
+  <div id="focusRing"></div>
+  <canvas id="c" style="display:none;"></canvas>
+
+  <div id="layer">
+    <svg id="s"></svg>
+    <div id="boxes"></div>
+  </div>
+
+  <header>
+    <div class="title-area">
+      <span>생기부 스캐너</span>
+      <span class="ver">v22</span>
+    </div>
+    <div class="row">
+      <button type="button" class="sub" id="camBtn">카메라 켜기</button>
+      <button type="button" class="sub" id="apiBtn">API 설정</button>
+    </div>
+  </header>
+
+  <footer>
+    <div class="focus-bar">
+      <span id="focusLabel">초점 자동</span>
+      <input type="range" id="focusSlider" min="0" max="100" value="50" />
+      <button type="button" class="sub" id="autoFocusBtn" style="color:#facc15; background:rgba(250,204,21,0.15);">자동초점</button>
+    </div>
+    <div id="msg">v22 준비 완료. [카메라 켜기]를 누르세요.</div>
+    <div class="row">
+      <button type="button" style="flex:1;" id="scanBtn">문서 스캔</button>
+      <button type="button" class="sub" id="retakeBtn">다시 찍기</button>
+    </div>
+  </footer>
+
+  <div id="modal">
+    <div class="box">
+      <div style="font-weight:700;">Gemini API 키 입력</div>
+      <input type="text" id="keyInp" placeholder="AIzaSy..." />
+      <div class="row" style="justify-content:flex-end;">
+        <button type="button" class="sub" id="closeBtn">닫기</button>
+        <button type="button" id="saveBtn">저장</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    var v = document.getElementById('v');
+    var p = document.getElementById('p');
+    var c = document.getElementById('c');
+    var ctx = c.getContext('2d');
+    var focusRing = document.getElementById('focusRing');
+    var focusSlider = document.getElementById('focusSlider');
+    var focusLabel = document.getElementById('focusLabel');
+    var msg = document.getElementById('msg');
+    var boxes = document.getElementById('boxes');
+    var svg = document.getElementById('s');
+
+    var stream = null;
+    var track = null;
+    var caps = {};
+    var lastPt = { x: 0.5, y: 0.5 };
+    var frozen = false;
+    var items = [];
+    var dragEl = null;
+    var downPos = { x: 0, y: 0 };
+    var off = { x: 0, y: 0 };
+    var moved = false;
+
+    window.onerror = function (m) {
+      if (msg) msg.textContent = '오류: ' + m;
+    };
+
+    function copyTextToClipboard(text, pillEl) {
+      if (!text) return;
+      function onSuccess() {
+        msg.textContent = '복사됨: "' + text + '"';
+        if (pillEl) {
+          pillEl.textContent = '복사 완료';
+          pillEl.classList.add('copied');
+          setTimeout(function () {
+            pillEl.textContent = '탭하여 복사';
+            pillEl.classList.remove('copied');
+          }, 1500);
+        }
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(onSuccess).catch(function () { fallbackCopy(text, onSuccess); });
+      } else {
+        fallbackCopy(text, onSuccess);
+      }
+    }
+
+    function fallbackCopy(text, cb) {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      try {
+        document.execCommand('copy');
+        if (cb) cb();
+      } catch (_) {
+        msg.textContent = '복사에 실패했습니다.';
+      }
+      document.body.removeChild(ta);
+    }
+
+    function setFocusPoint(nx, ny) {
+      lastPt = { x: Math.min(1, Math.max(0, nx)), y: Math.min(1, Math.max(0, ny)) };
+      if (!track || typeof track.applyConstraints !== 'function') return;
+      var adv = [];
+      if (Array.isArray(caps.focusMode)) {
+        if (caps.focusMode.includes('continuous')) adv.push({ focusMode: 'continuous' });
+        else if (caps.focusMode.includes('single-shot')) adv.push({ focusMode: 'single-shot' });
+      }
+      if (caps.pointsOfInterest) {
+        adv.push({ pointsOfInterest: [{ x: lastPt.x, y: lastPt.y }] });
+      }
+      if (adv.length) {
+        track.applyConstraints({ advanced: adv }).catch(function () {});
+      }
+    }
+
+    function setFocusDistance(pct) {
+      focusLabel.textContent = '초점 ' + pct + '%';
+      if (!track || !caps.focusDistance || typeof track.applyConstraints !== 'function') return;
+      var minD = Number(caps.focusDistance.min);
+      var maxD = Number(caps.focusDistance.max);
+      if (Number.isNaN(minD) || Number.isNaN(maxD)) return;
+      var val = minD + ((maxD - minD) * Number(pct)) / 100;
+      var adv = [];
+      if (Array.isArray(caps.focusMode) && caps.focusMode.includes('manual')) adv.push({ focusMode: 'manual' });
+      adv.push({ focusDistance: val });
+      track.applyConstraints({ advanced: adv }).catch(function () {});
+    }
+
+    function releaseStream() {
+      try { v.pause(); } catch (_) {}
+      v.srcObject = null;
+      if (stream) {
+        stream.getTracks().forEach(function (t) {
+          try { t.stop(); } catch (_) {}
+        });
+        stream = null;
+        track = null;
+        caps = {};
+      }
+    }
+
+    function openCam() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        msg.textContent = '이 브라우저는 카메라를 지원하지 않습니다.';
+        return;
+      }
+      msg.textContent = '카메라 연결 시도...';
+      releaseStream();
+
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })
+        .catch(function () { return navigator.mediaDevices.getUserMedia({ video: true, audio: false }); })
+        .then(function (s) {
+          stream = s;
+          track = s.getVideoTracks()[0] || null;
+          caps = track && typeof track.getCapabilities === 'function' ? track.getCapabilities() : {};
+          v.srcObject = s;
+          v.style.display = 'block';
+          p.style.display = 'none';
+          frozen = false;
+          v.play().catch(function () {});
+          msg.textContent = '카메라 켜짐. 글자를 터치해 초점을 맞춘 뒤 [문서 스캔]을 누르세요.';
+          setTimeout(function () { setFocusPoint(lastPt.x, lastPt.y); }, 300);
+        })
+        .catch(function (e) {
+          msg.textContent = '카메라 오류: ' + (e && e.name ? e.name + ' - ' : '') + (e && e.message ? e.message : '연결 실패');
+        });
+    }
+
+    document.getElementById('camBtn').onclick = openCam;
+
+    document.addEventListener('click', function (e) {
+      if (frozen) return;
+      if (e.target.closest('header, footer, #modal, .card')) return;
+      focusRing.style.display = 'block';
+      focusRing.style.left = e.clientX + 'px';
+      focusRing.style.top = e.clientY + 'px';
+      focusRing.style.animation = 'none';
+      void focusRing.offsetWidth;
+      focusRing.style.animation = 'focusPulse 0.65s ease-out forwards';
+      setFocusPoint(e.clientX / window.innerWidth, e.clientY / window.innerHeight);
+      msg.textContent = '초점 위치를 맞췄습니다. [문서 스캔]을 누르세요.';
+    });
+
+    focusSlider.addEventListener('input', function (e) {
+      setFocusDistance(e.target.value);
+    });
+
+    document.getElementById('autoFocusBtn').onclick = function () {
+      focusSlider.value = 50;
+      focusLabel.textContent = '초점 자동';
+      setFocusPoint(0.5, 0.5);
+      msg.textContent = '자동초점으로 설정했습니다.';
+    };
+
+    document.getElementById('retakeBtn').onclick = function () {
+      p.style.display = 'none';
+      v.style.display = 'block';
+      boxes.innerHTML = '';
+      svg.innerHTML = '';
+      items = [];
+      frozen = false;
+      if (v.srcObject) v.play().catch(function () {});
+      setTimeout(function () { setFocusPoint(lastPt.x, lastPt.y); }, 200);
+      msg.textContent = '다시 찍기 준비 완료.';
+    };
+
+    function redraw() {
+      svg.innerHTML = '';
+      items.forEach(function (it) {
+        var r = it.el.getBoundingClientRect();
+        var ln = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+        ln.setAttribute('x1', r.left + r.width / 2);
+        ln.setAttribute('y1', r.top + r.height / 2);
+        ln.setAttribute('x2', it.x);
+        ln.setAttribute('y2', it.y);
+        ln.setAttribute('stroke', it.color);
+        ln.setAttribute('stroke-width', '2');
+        ln.setAttribute('stroke-dasharray', '4 3');
+        svg.appendChild(ln);
+      });
+    }
+
+    document.addEventListener('pointermove', function (e) {
+      if (!dragEl) return;
+      if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 6) {
+        moved = true;
+      }
+      dragEl.style.left = Math.max(8, Math.min(window.innerWidth - dragEl.offsetWidth - 8, e.clientX - off.x)) + 'px';
+      dragEl.style.top = Math.max(60, Math.min(window.innerHeight - dragEl.offsetHeight - 155, e.clientY - off.y)) + 'px';
+      redraw();
+    });
+
+    document.addEventListener('pointerup', function () {
+      if (!dragEl) return;
+      dragEl.classList.remove('dragging');
+      if (!moved && dragEl.dataset.suggestion) {
+        copyTextToClipboard(dragEl.dataset.suggestion, dragEl.querySelector('.copy-pill'));
+      }
+      dragEl = null;
+    });
+
+    function showCards(list) {
+      boxes.innerHTML = '';
+      svg.innerHTML = '';
+      items = [];
+      (list || []).slice(0, 4).forEach(function (f, i) {
+        var ax = ((Number(f.x) || 500) / 1000) * window.innerWidth;
+        var ay = ((Number(f.y) || 500) / 1000) * window.innerHeight;
+        var color = f.type === 'spelling' ? '#f59e0b' : f.type === 'recommend' ? '#10b981' : '#ef4444';
+        var bg = f.type === 'spelling' ? 'rgba(245,158,11,0.22)' : f.type === 'recommend' ? 'rgba(16,185,129,0.22)' : 'rgba(239,68,68,0.22)';
+
+        var dot = document.createElement('div');
+        dot.className = 'dot';
+        dot.style.left = ax + 'px';
+        dot.style.top = ay + 'px';
+        dot.style.background = bg;
+        boxes.appendChild(dot);
+
+        var suggestion = String(f.suggestion || '').trim();
+        var el = document.createElement('div');
+        el.className = 'card';
+        el.style.borderColor = color;
+        el.style.left = '16px';
+        el.style.top = (76 + i * 112) + 'px';
+        el.dataset.suggestion = suggestion;
+        el.innerHTML =
+          '<div class="card-top"><span>드래그 이동</span><span class="copy-pill">탭하여 복사</span></div>' +
+          '<div class="orig-txt">' + (f.original || '') + '</div>' +
+          '<div class="sug-txt">→ ' + suggestion + '</div>' +
+          (f.reason ? '<div class="why-txt">' + f.reason + '</div>' : '');
+
+        el.addEventListener('pointerdown', function (e) {
+          e.stopPropagation();
+          dragEl = el;
+          moved = false;
+          downPos.x = e.clientX;
+          downPos.y = e.clientY;
+          off.x = e.clientX - (parseFloat(el.style.left) || 0);
+          off.y = e.clientY - (parseFloat(el.style.top) || 0);
+          el.classList.add('dragging');
+        });
+
+        boxes.appendChild(el);
+        items.push({ x: ax, y: ay, el: el, color: color });
+      });
+      redraw();
+    }
+
+    document.getElementById('scanBtn').onclick = function () {
+      var k = (localStorage.getItem('gemini_api_key') || '').trim();
+      if (!k) { msg.textContent = '[API 설정]에서 키를 저장하세요.'; return; }
+      if (!frozen && !v.videoWidth) { msg.textContent = '먼저 [카메라 켜기]를 누르세요.'; return; }
+
+      var b64 = '';
+      if (!frozen) {
+        c.width = v.videoWidth;
+        c.height = v.videoHeight;
+        ctx.save();
+        ctx.filter = 'contrast(1.2) brightness(1.05)';
+        ctx.drawImage(v, 0, 0);
+        ctx.restore();
+        var url = c.toDataURL('image/jpeg', 0.85);
+        p.src = url;
+        p.style.display = 'block';
+        v.style.display = 'none';
+        frozen = true;
+        b64 = url.split(',')[1];
+      } else {
+        b64 = p.src.split(',')[1];
+      }
+
+      msg.textContent = '문서 스캔 및 분석 중...';
+      fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(k))
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          var ms = (d.models || []).filter(function (m) { return m.supportedGenerationMethods && m.supportedGenerationMethods.indexOf('generateContent') !== -1; });
+          var pick = ms.find(function (m) { return m.name.indexOf('flash-lite') !== -1; }) || ms[0];
+          if (!pick) throw new Error('모델 없음');
+          return fetch('https://generativelanguage.googleapis.com/v1beta/' + pick.name + ':generateContent?key=' + encodeURIComponent(k), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{
+                parts: [
+                  { text: '대한민국 중·고등학교 학교생활기록부(NEIS) 기재 원칙 및 국어 맞춤법 검사관입니다. 수정할 구절과 0~1000 좌표를 순수 JSON으로만 답하세요: {"findings":[{"type":"spelling|rule|recommend","original":"원문","suggestion":"추천 수정 문구","reason":"사유","x":500,"y":450}]}' },
+                  { inline_data: { mime_type: 'image/jpeg', data: b64 } }
+                ]
+              }]
+            })
+          });
+        })
+        .then(function (r) { return r.json(); })
+        .then(function (res) {
+          var t = (res.candidates && res.candidates[0] && res.candidates[0].content.parts[0].text) || '{}';
+          var cl = t.replace(/```json|```/gi, '').trim();
+          var obj = JSON.parse(cl.slice(cl.indexOf('{'), cl.lastIndexOf('}') + 1));
+          showCards(obj.findings || []);
+          msg.textContent = '완료 (' + ((obj.findings && obj.findings.length) || 0) + '건) — 말풍선을 탭하면 추천 문장이 복사됩니다.';
+        })
+        .catch(function (e) {
+          msg.textContent = '오류: ' + (e && e.message ? e.message : '실패');
+        });
+    };
+
+    var modal = document.getElementById('modal');
+    document.getElementById('apiBtn').onclick = function () {
+      document.getElementById('keyInp').value = localStorage.getItem('gemini_api_key') || '';
+      modal.style.display = 'flex';
+    };
+    document.getElementById('closeBtn').onclick = function () { modal.style.display = 'none'; };
+    document.getElementById('saveBtn').onclick = function () {
+      localStorage.setItem('gemini_api_key', document.getElementById('keyInp').value.trim());
+      modal.style.display = 'none';
+      msg.textContent = '키 저장됨';
+    };
+  </script>
+</body>
+</html>
