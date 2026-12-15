@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>생기부 문서 스캐너 v25</title>
+  <meta name="referrer" content="no-referrer" />
+  <title>생기부 문서 스캐너 v26</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif; }
     body { background: #0f172a; color: #fff; height: 100vh; overflow: hidden; }
@@ -20,20 +21,37 @@
       100% { transform: translate(-50%, -50%) scale(0.95); opacity: 0; }
     }
 
+    /* 개인정보 보호용 드래그 가림막 */
+    .mask-box {
+      display: none; position: fixed; z-index: 18;
+      width: 140px; height: 42px;
+      background: repeating-linear-gradient(
+        45deg,
+        rgba(15, 23, 42, 0.96),
+        rgba(15, 23, 42, 0.96) 8px,
+        rgba(30, 41, 59, 0.96) 8px,
+        rgba(30, 41, 59, 0.96) 16px
+      );
+      border: 1.5px solid #38bdf8; border-radius: 6px;
+      color: #e2e8f0; font-size: 11px; font-weight: 700;
+      align-items: center; justify-content: center;
+      cursor: move; touch-action: none; user-select: none; -webkit-user-select: none;
+    }
+
     header {
       position: fixed; top: 0; left: 0; right: 0; z-index: 30;
       display: flex; justify-content: space-between; align-items: center;
-      padding: 12px 14px; background: rgba(15, 23, 42, 0.92);
+      padding: 10px 12px; background: rgba(15, 23, 42, 0.94); gap: 6px;
     }
-    .title-area { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 14px; }
+    .title-area { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 13.5px; }
     .ver { font-size: 10px; color: #38bdf8; background: #1e293b; border: 1px solid #334155; padding: 2px 6px; border-radius: 999px; }
 
     footer {
       position: fixed; bottom: 0; left: 0; right: 0; z-index: 30;
-      padding: 10px 14px 16px; background: rgba(15, 23, 42, 0.95);
+      padding: 10px 14px 16px; background: rgba(15, 23, 42, 0.96);
       display: flex; flex-direction: column; gap: 7px;
     }
-    .row { display: flex; gap: 8px; align-items: center; }
+    .row { display: flex; gap: 6px; align-items: center; }
     .ctrl-bar { display: flex; gap: 8px; align-items: center; font-size: 11.5px; color: #facc15; }
     .ctrl-bar.zoom { color: #38bdf8; }
     .ctrl-label { min-width: 58px; font-weight: 700; }
@@ -45,7 +63,8 @@
       padding: 12px; font-size: 14px; font-weight: 700; cursor: pointer;
       touch-action: manipulation;
     }
-    button.sub { background: #334155; font-size: 11.5px; padding: 7px 10px; }
+    button.sub { background: #334155; font-size: 11px; padding: 7px 9px; }
+    button.danger { background: #7f1d1d; color: #fecaca; font-size: 11px; padding: 7px 9px; }
     #msg { font-size: 12px; color: #e2e8f0; line-height: 1.4; word-break: break-word; }
 
     #layer { position: fixed; inset: 0; z-index: 12; pointer-events: none; }
@@ -95,6 +114,7 @@
   <video id="v" autoplay playsinline muted></video>
   <img id="p" alt="캡처" />
   <div id="focusRing"></div>
+  <div id="mask1" class="mask-box" style="top:110px; left:24px;">개인정보 가림막</div>
   <canvas id="c" style="display:none;"></canvas>
 
   <div id="layer">
@@ -105,11 +125,13 @@
   <header>
     <div class="title-area">
       <span>생기부 스캐너</span>
-      <span class="ver">v25</span>
+      <span class="ver">v26</span>
     </div>
     <div class="row">
-      <button type="button" class="sub" id="camBtn">카메라 켜기</button>
-      <button type="button" class="sub" id="apiBtn">API 설정</button>
+      <button type="button" class="sub" id="maskBtn">가림막</button>
+      <button type="button" class="sub" id="camBtn">카메라</button>
+      <button type="button" class="sub" id="apiBtn">API</button>
+      <button type="button" class="danger" id="wipeBtn">초기화</button>
     </div>
   </header>
 
@@ -124,7 +146,7 @@
       <input type="range" id="focusSlider" min="0" max="100" value="50" />
       <button type="button" class="sub" id="autoFocusBtn" style="color:#facc15; background:rgba(250,204,21,0.15);">자동초점</button>
     </div>
-    <div id="msg">v25 준비 완료. 맞춤법 및 생기부 문장 적절성 정밀 검수 모드입니다.</div>
+    <div id="msg">v26 보안 모드. 개인정보는 [가림막]으로 가린 뒤 스캔하세요.</div>
     <div class="row">
       <button type="button" style="flex:1;" id="scanBtn">문서 스캔</button>
       <button type="button" class="sub" id="retakeBtn">다시 찍기</button>
@@ -133,11 +155,19 @@
 
   <div id="modal">
     <div class="box">
-      <div style="font-weight:700;">Gemini API 키 입력</div>
+      <div style="font-weight:700;">Gemini API 키 설정</div>
+      <div style="font-size:11.5px; color:#94a3b8; margin-top:4px;">공용 기기라면 저장하지 않고 이번 세션만 사용하는 것을 권장합니다.</div>
       <input type="text" id="keyInp" placeholder="AIzaSy..." />
-      <div class="row" style="justify-content:flex-end;">
-        <button type="button" class="sub" id="closeBtn">닫기</button>
-        <button type="button" id="saveBtn">저장</button>
+      <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:#cbd5e1; margin-bottom:10px;">
+        <input type="checkbox" id="persistKeyChk" />
+        이 브라우저에 키 저장(비공용 개인 기기만 권장)
+      </label>
+      <div class="row" style="justify-content:space-between;">
+        <button type="button" class="danger" id="clearKeyBtn">키 삭제</button>
+        <div class="row">
+          <button type="button" class="sub" id="closeBtn">닫기</button>
+          <button type="button" id="saveBtn">적용</button>
+        </div>
       </div>
     </div>
   </div>
@@ -148,6 +178,7 @@
     var c = document.getElementById('c');
     var ctx = c.getContext('2d', { willReadFrequently: true });
     var focusRing = document.getElementById('focusRing');
+    var maskBox = document.getElementById('mask1');
     var focusSlider = document.getElementById('focusSlider');
     var focusLabel = document.getElementById('focusLabel');
     var zoomSlider = document.getElementById('zoomSlider');
@@ -157,6 +188,7 @@
     var boxes = document.getElementById('boxes');
     var svg = document.getElementById('s');
 
+    var sessionApiKey = '';
     var stream = null;
     var track = null;
     var caps = {};
@@ -166,6 +198,7 @@
     var frozen = false;
     var items = [];
     var dragEl = null;
+    var draggingMask = false;
     var downPos = { x: 0, y: 0 };
     var off = { x: 0, y: 0 };
     var moved = false;
@@ -173,6 +206,53 @@
     window.onerror = function (m) {
       if (msg) msg.textContent = '오류: ' + m;
     };
+
+    function getActiveApiKey() {
+      if (sessionApiKey) return sessionApiKey.trim();
+      try {
+        return (localStorage.getItem('gemini_api_key') || '').trim();
+      } catch (_) {
+        return '';
+      }
+    }
+
+    function clearCanvasAndPhoto() {
+      p.removeAttribute('src');
+      p.style.display = 'none';
+      ctx.clearRect(0, 0, c.width, c.height);
+      c.width = 1;
+      c.height = 1;
+    }
+
+    function clearFindingsOnly() {
+      boxes.innerHTML = '';
+      svg.innerHTML = '';
+      items = [];
+    }
+
+    function wipeAllSessionData() {
+      clearCanvasAndPhoto();
+      clearFindingsOnly();
+      frozen = false;
+      v.style.display = 'block';
+      msg.textContent = '화면·캡처 이미지·검토 결과를 메모리에서 즉시 비웠습니다.';
+    }
+
+    document.getElementById('wipeBtn').onclick = wipeAllSessionData;
+
+    // 가림막 표시 및 드래그 이동
+    document.getElementById('maskBtn').onclick = function () {
+      var visible = maskBox.style.display === 'flex';
+      maskBox.style.display = visible ? 'none' : 'flex';
+      msg.textContent = visible ? '개인정보 가림막을 숨겼습니다.' : '가림막을 끌어 이름·학번 등 민감 정보를 가리세요.';
+    };
+
+    maskBox.addEventListener('pointerdown', function (e) {
+      e.stopPropagation();
+      draggingMask = true;
+      off.x = e.clientX - (parseFloat(maskBox.style.left) || 24);
+      off.y = e.clientY - (parseFloat(maskBox.style.top) || 110);
+    });
 
     function copyTextToClipboard(text, pillEl) {
       if (!text) return;
@@ -280,7 +360,7 @@
         msg.textContent = '이 브라우저는 카메라를 지원하지 않습니다.';
         return;
       }
-      msg.textContent = '고해상도 카메라 연결 시도...';
+      msg.textContent = '카메라 연결 시도...';
       releaseStream();
 
       navigator.mediaDevices.getUserMedia({
@@ -302,12 +382,11 @@
           caps = track && typeof track.getCapabilities === 'function' ? track.getCapabilities() : {};
           v.srcObject = s;
           v.style.display = 'block';
-          p.style.display = 'none';
+          clearCanvasAndPhoto();
           frozen = false;
           v.play().catch(function () {});
           setTimeout(function () {
-            var resInfo = (v.videoWidth && v.videoHeight) ? (' (' + v.videoWidth + 'x' + v.videoHeight + ')') : '';
-            msg.textContent = '카메라 켜짐' + resInfo + '. 글자를 탭해 초점을 맞추세요.';
+            msg.textContent = '카메라 켜짐. 민감 정보는 가림막으로 가린 뒤 스캔하세요.';
             setFocusPoint(lastPt.x, lastPt.y);
             setZoom(currentZoom);
           }, 350);
@@ -321,7 +400,7 @@
 
     document.addEventListener('click', function (e) {
       if (frozen) return;
-      if (e.target.closest('header, footer, #modal, .card')) return;
+      if (e.target.closest('header, footer, #modal, .card, .mask-box')) return;
       focusRing.style.display = 'block';
       focusRing.style.left = e.clientX + 'px';
       focusRing.style.top = e.clientY + 'px';
@@ -340,15 +419,13 @@
     };
 
     document.getElementById('retakeBtn').onclick = function () {
-      p.style.display = 'none';
+      clearCanvasAndPhoto();
+      clearFindingsOnly();
       v.style.display = 'block';
-      boxes.innerHTML = '';
-      svg.innerHTML = '';
-      items = [];
       frozen = false;
       if (v.srcObject) v.play().catch(function () {});
       setTimeout(function () { setFocusPoint(lastPt.x, lastPt.y); setZoom(currentZoom); }, 200);
-      msg.textContent = '다시 찍기 준비 완료.';
+      msg.textContent = '이전 캡처 데이터를 비우고 카메라로 돌아왔습니다.';
     };
 
     function applySharpenFilter(context, w, h) {
@@ -387,6 +464,11 @@
     }
 
     document.addEventListener('pointermove', function (e) {
+      if (draggingMask) {
+        maskBox.style.left = Math.max(8, Math.min(window.innerWidth - maskBox.offsetWidth - 8, e.clientX - off.x)) + 'px';
+        maskBox.style.top = Math.max(56, Math.min(window.innerHeight - maskBox.offsetHeight - 165, e.clientY - off.y)) + 'px';
+        return;
+      }
       if (!dragEl) return;
       if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 6) moved = true;
       dragEl.style.left = Math.max(8, Math.min(window.innerWidth - dragEl.offsetWidth - 8, e.clientX - off.x)) + 'px';
@@ -395,6 +477,7 @@
     });
 
     document.addEventListener('pointerup', function () {
+      draggingMask = false;
       if (!dragEl) return;
       dragEl.classList.remove('dragging');
       if (!moved && dragEl.dataset.suggestion) {
@@ -403,23 +486,18 @@
       dragEl = null;
     });
 
-    // 의미 있는 실질 교정만 통과시키고 원문과 수정안이 같은 항목 제거
     function sanitizeFindings(list) {
       if (!Array.isArray(list)) return [];
       return list.filter(function (f) {
         var orig = String((f && f.original) || '').trim();
         var sug = String((f && f.suggestion) || '').trim();
         if (!orig || !sug) return false;
-        var normOrig = orig.replace(/\s+/g, '');
-        var normSug = sug.replace(/\s+/g, '');
-        return normOrig !== normSug;
+        return orig.replace(/\s+/g, '') !== sug.replace(/\s+/g, '');
       });
     }
 
     function showCards(list) {
-      boxes.innerHTML = '';
-      svg.innerHTML = '';
-      items = [];
+      clearFindingsOnly();
       var cleanList = sanitizeFindings(list).slice(0, 4);
 
       cleanList.forEach(function (f, i) {
@@ -468,9 +546,9 @@
     }
 
     document.getElementById('scanBtn').onclick = function () {
-      var k = (localStorage.getItem('gemini_api_key') || '').trim();
-      if (!k) { msg.textContent = '[API 설정]에서 키를 저장하세요.'; return; }
-      if (!frozen && !v.videoWidth) { msg.textContent = '먼저 [카메라 켜기]를 누르세요.'; return; }
+      var k = getActiveApiKey();
+      if (!k) { msg.textContent = '[API] 버튼에서 키를 입력하세요.'; return; }
+      if (!frozen && !v.videoWidth) { msg.textContent = '먼저 [카메라]를 누르세요.'; return; }
 
       var b64 = '';
       if (!frozen) {
@@ -495,6 +573,17 @@
           applySharpenFilter(ctx, c.width, c.height);
         }
 
+        // 가림막이 켜져 있으면 캡처 이미지에도 동일 위치로 가림 처리
+        if (maskBox.style.display === 'flex') {
+          var mr = maskBox.getBoundingClientRect();
+          var mx = (mr.left / window.innerWidth) * c.width;
+          var my = (mr.top / window.innerHeight) * c.height;
+          var mw = (mr.width / window.innerWidth) * c.width;
+          var mh = (mr.height / window.innerHeight) * c.height;
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(mx, my, mw, mh);
+        }
+
         var url = c.toDataURL('image/jpeg', 0.95);
         p.src = url;
         p.style.display = 'block';
@@ -506,7 +595,7 @@
       }
 
       msg.textContent = '맞춤법 및 생기부 문장 적절성 정밀 검사 중...';
-      fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(k))
+      fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(k), { referrerPolicy: 'no-referrer' })
         .then(function (r) { return r.json(); })
         .then(function (d) {
           var ms = (d.models || []).filter(function (m) { return m.supportedGenerationMethods && m.supportedGenerationMethods.indexOf('generateContent') !== -1; });
@@ -515,7 +604,7 @@
 
           var prompt =
             '당신은 학교생활기록부 문장 검토 및 한국어 맞춤법 전문가입니다. ' +
-            '이미지 속 문장을 신중하게 검토하여 실제로 수정이 필요한 항목만 정확히 추출하세요. ' +
+            '이미지 속 문장을 신중하게 검토해 실제로 수정이 필요한 항목만 정확히 추출하세요. ' +
             '검토 기준: ' +
             '1) spelling: 한글 맞춤법, 띄어쓰기, 조사·어미 표기, 문장 성분 호응 오류. ' +
             '2) suitability: 학교생활기록부 문장으로서의 적절성(객관적 사실 기반 여부, 주관적 단정·과장 표현, 사교육·외부 대회·공인어학성적·특정 기관/교재명 등 부적절한 요소, 문맥상 어색한 표현). ' +
@@ -529,6 +618,7 @@
           return fetch('https://generativelanguage.googleapis.com/v1beta/' + pick.name + ':generateContent?key=' + encodeURIComponent(k), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
+            referrerPolicy: 'no-referrer',
             body: JSON.stringify({
               contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }]
             })
@@ -540,9 +630,11 @@
           var cl = t.replace(/```json|```/gi, '').trim();
           var obj = JSON.parse(cl.slice(cl.indexOf('{'), cl.lastIndexOf('}') + 1));
           var count = showCards(obj.findings || []);
+          // 분석이 끝나면 전송용 캡처 캔버스 데이터 즉시 비움
+          ctx.clearRect(0, 0, c.width, c.height);
           msg.textContent = count > 0
-            ? ('정밀 검수 완료 (' + count + '건) — 말풍선을 탭하면 교정안이 복사됩니다.')
-            : '정밀 검수 완료: 맞춤법 및 문장 적절성에서 수정할 사항이 보이지 않습니다.';
+            ? ('검수 완료 (' + count + '건) — 말풍선을 탭하면 교정안이 복사됩니다.')
+            : '검수 완료: 맞춤법 및 문장 적절성에서 수정할 사항이 보이지 않습니다.';
         })
         .catch(function (e) {
           msg.textContent = '오류: ' + (e && e.message ? e.message : '실패');
@@ -550,15 +642,36 @@
     };
 
     var modal = document.getElementById('modal');
+    var keyInp = document.getElementById('keyInp');
+    var persistChk = document.getElementById('persistKeyChk');
+
     document.getElementById('apiBtn').onclick = function () {
-      document.getElementById('keyInp').value = localStorage.getItem('gemini_api_key') || '';
+      var saved = '';
+      try { saved = localStorage.getItem('gemini_api_key') || ''; } catch (_) {}
+      keyInp.value = sessionApiKey || saved;
+      persistChk.checked = Boolean(saved);
       modal.style.display = 'flex';
     };
     document.getElementById('closeBtn').onclick = function () { modal.style.display = 'none'; };
+    document.getElementById('clearKeyBtn').onclick = function () {
+      sessionApiKey = '';
+      keyInp.value = '';
+      persistChk.checked = false;
+      try { localStorage.removeItem('gemini_api_key'); } catch (_) {}
+      msg.textContent = '세션 및 브라우저에 저장된 API 키를 삭제했습니다.';
+    };
     document.getElementById('saveBtn').onclick = function () {
-      localStorage.setItem('gemini_api_key', document.getElementById('keyInp').value.trim());
+      var val = keyInp.value.trim();
+      sessionApiKey = val;
+      try {
+        if (persistChk.checked && val) {
+          localStorage.setItem('gemini_api_key', val);
+        } else {
+          localStorage.removeItem('gemini_api_key');
+        }
+      } catch (_) {}
       modal.style.display = 'none';
-      msg.textContent = '키 저장됨';
+      msg.textContent = persistChk.checked ? 'API 키를 저장했습니다.' : '이번 탭 세션에만 API 키를 적용했습니다.';
     };
   </script>
 </body>
