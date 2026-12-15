@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>생기부 문서 스캐너 v24</title>
+  <title>생기부 문서 스캐너 v25</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif; }
     body { background: #0f172a; color: #fff; height: 100vh; overflow: hidden; }
@@ -58,7 +58,7 @@
     }
 
     .card {
-      position: absolute; width: 224px; background: rgba(15, 23, 42, 0.95);
+      position: absolute; width: 228px; background: rgba(15, 23, 42, 0.95);
       border: 1.5px solid #ef4444; border-radius: 11px; padding: 8px 10px;
       font-size: 12px; line-height: 1.38; pointer-events: auto; touch-action: none;
       user-select: none; -webkit-user-select: none; cursor: grab;
@@ -105,7 +105,7 @@
   <header>
     <div class="title-area">
       <span>생기부 스캐너</span>
-      <span class="ver">v24</span>
+      <span class="ver">v25</span>
     </div>
     <div class="row">
       <button type="button" class="sub" id="camBtn">카메라 켜기</button>
@@ -124,7 +124,7 @@
       <input type="range" id="focusSlider" min="0" max="100" value="50" />
       <button type="button" class="sub" id="autoFocusBtn" style="color:#facc15; background:rgba(250,204,21,0.15);">자동초점</button>
     </div>
-    <div id="msg">v24 준비 완료. 생기부 맞춤법·기재원칙 정밀 검수 모드입니다.</div>
+    <div id="msg">v25 준비 완료. 맞춤법 및 생기부 문장 적절성 정밀 검수 모드입니다.</div>
     <div class="row">
       <button type="button" style="flex:1;" id="scanBtn">문서 스캔</button>
       <button type="button" class="sub" id="retakeBtn">다시 찍기</button>
@@ -227,9 +227,7 @@
       v.style.transform = hwApplied ? 'scale(1)' : 'scale(' + currentZoom + ')';
     }
 
-    zoomSlider.addEventListener('input', function (e) {
-      setZoom(Number(e.target.value) / 10);
-    });
+    zoomSlider.addEventListener('input', function (e) { setZoom(Number(e.target.value) / 10); });
 
     sharpenBtn.onclick = function () {
       sharpenEnabled = !sharpenEnabled;
@@ -405,13 +403,16 @@
       dragEl = null;
     });
 
-    // 동일 문구(예: 작성함. -> 작성함) 또는 빈 수정안 필터링
+    // 의미 있는 실질 교정만 통과시키고 원문과 수정안이 같은 항목 제거
     function sanitizeFindings(list) {
       if (!Array.isArray(list)) return [];
       return list.filter(function (f) {
-        var orig = String((f && f.original) || '').replace(/\.+$/g, '').trim();
-        var sug = String((f && f.suggestion) || '').replace(/\.+$/g, '').trim();
-        return sug.length > 0 && orig !== sug;
+        var orig = String((f && f.original) || '').trim();
+        var sug = String((f && f.suggestion) || '').trim();
+        if (!orig || !sug) return false;
+        var normOrig = orig.replace(/\s+/g, '');
+        var normSug = sug.replace(/\s+/g, '');
+        return normOrig !== normSug;
       });
     }
 
@@ -423,4 +424,142 @@
 
       cleanList.forEach(function (f, i) {
         var ax = ((Number(f.x) || 500) / 1000) * window.innerWidth;
-        var ay = ((Number(f.y
+        var ay = ((Number(f.y) || 500) / 1000) * window.innerHeight;
+        var color = f.type === 'spelling' ? '#f59e0b' : f.type === 'suitability' ? '#38bdf8' : '#10b981';
+        var bg = f.type === 'spelling' ? 'rgba(245,158,11,0.22)' : f.type === 'suitability' ? 'rgba(56,189,248,0.22)' : 'rgba(16,185,129,0.22)';
+        var typeLabel = f.type === 'spelling' ? '맞춤법·표기' : f.type === 'suitability' ? '기재 적절성' : '문장 다듬기';
+
+        var dot = document.createElement('div');
+        dot.className = 'dot';
+        dot.style.left = ax + 'px';
+        dot.style.top = ay + 'px';
+        dot.style.background = bg;
+        boxes.appendChild(dot);
+
+        var suggestion = String(f.suggestion || '').trim();
+        var el = document.createElement('div');
+        el.className = 'card';
+        el.style.borderColor = color;
+        el.style.left = '16px';
+        el.style.top = (76 + i * 112) + 'px';
+        el.dataset.suggestion = suggestion;
+        el.innerHTML =
+          '<div class="card-top"><span>' + typeLabel + ' · 이동</span><span class="copy-pill">탭하여 복사</span></div>' +
+          '<div class="orig-txt">' + (f.original || '') + '</div>' +
+          '<div class="sug-txt">→ ' + suggestion + '</div>' +
+          (f.reason ? '<div class="why-txt">' + f.reason + '</div>' : '');
+
+        el.addEventListener('pointerdown', function (e) {
+          e.stopPropagation();
+          dragEl = el;
+          moved = false;
+          downPos.x = e.clientX;
+          downPos.y = e.clientY;
+          off.x = e.clientX - (parseFloat(el.style.left) || 0);
+          off.y = e.clientY - (parseFloat(el.style.top) || 0);
+          el.classList.add('dragging');
+        });
+
+        boxes.appendChild(el);
+        items.push({ x: ax, y: ay, el: el, color: color });
+      });
+      redraw();
+      return cleanList.length;
+    }
+
+    document.getElementById('scanBtn').onclick = function () {
+      var k = (localStorage.getItem('gemini_api_key') || '').trim();
+      if (!k) { msg.textContent = '[API 설정]에서 키를 저장하세요.'; return; }
+      if (!frozen && !v.videoWidth) { msg.textContent = '먼저 [카메라 켜기]를 누르세요.'; return; }
+
+      var b64 = '';
+      if (!frozen) {
+        var vw = v.videoWidth, vh = v.videoHeight;
+        var hwZoom = (track && caps.zoom && Number(caps.zoom.max) > (Number(caps.zoom.min) || 1));
+        var cropRatio = (!hwZoom && currentZoom > 1) ? (1 / currentZoom) : 1;
+        var sw = Math.round(vw * cropRatio), sh = Math.round(vh * cropRatio);
+        var sx = Math.round((vw - sw) / 2), sy = Math.round((vh - sh) / 2);
+        var maxSide = 2200;
+        var scale = Math.max(sw, sh) > maxSide ? maxSide / Math.max(sw, sh) : 1;
+        c.width = Math.round(sw * scale);
+        c.height = Math.round(sh * scale);
+
+        ctx.save();
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        if (sharpenEnabled) ctx.filter = 'contrast(1.24) brightness(1.04)';
+        ctx.drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
+        ctx.restore();
+
+        if (sharpenEnabled && c.width * c.height <= 3600000) {
+          applySharpenFilter(ctx, c.width, c.height);
+        }
+
+        var url = c.toDataURL('image/jpeg', 0.95);
+        p.src = url;
+        p.style.display = 'block';
+        v.style.display = 'none';
+        frozen = true;
+        b64 = url.split(',')[1];
+      } else {
+        b64 = p.src.split(',')[1];
+      }
+
+      msg.textContent = '맞춤법 및 생기부 문장 적절성 정밀 검사 중...';
+      fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(k))
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          var ms = (d.models || []).filter(function (m) { return m.supportedGenerationMethods && m.supportedGenerationMethods.indexOf('generateContent') !== -1; });
+          var pick = ms.find(function (m) { return m.name.indexOf('flash-lite') !== -1; }) || ms[0];
+          if (!pick) throw new Error('모델 없음');
+
+          var prompt =
+            '당신은 학교생활기록부 문장 검토 및 한국어 맞춤법 전문가입니다. ' +
+            '이미지 속 문장을 신중하게 검토하여 실제로 수정이 필요한 항목만 정확히 추출하세요. ' +
+            '검토 기준: ' +
+            '1) spelling: 한글 맞춤법, 띄어쓰기, 조사·어미 표기, 문장 성분 호응 오류. ' +
+            '2) suitability: 학교생활기록부 문장으로서의 적절성(객관적 사실 기반 여부, 주관적 단정·과장 표현, 사교육·외부 대회·공인어학성적·특정 기관/교재명 등 부적절한 요소, 문맥상 어색한 표현). ' +
+            '3) refine: 의미 전달이 모호하거나 표현이 매끄럽지 않은 구절의 자연스러운 교정안. ' +
+            '주의사항: ' +
+            '- 문장 끝을 특정 어미(~음/ㅁ)나 개조식, 마침표 유무로 임의 통일하는 규칙을 적용하지 마세요. 원문의 문맥과 자연스러움을 우선으로 판단하세요. ' +
+            '- 원문과 수정안이 실질적으로 같은 항목은 절대 넣지 마세요. ' +
+            '- 수정안(suggestion)은 맞춤법과 띄어쓰기가 정확한 문장/어구로 작성하고, reason에는 구체적인 검토 근거를 간결히 적으세요. ' +
+            '순수 JSON으로만 답하세요: {"findings":[{"type":"spelling|suitability|refine","original":"원문","suggestion":"교정안","reason":"검토 근거","x":500,"y":450}]}';
+
+          return fetch('https://generativelanguage.googleapis.com/v1beta/' + pick.name + ':generateContent?key=' + encodeURIComponent(k), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }]
+            })
+          });
+        })
+        .then(function (r) { return r.json(); })
+        .then(function (res) {
+          var t = (res.candidates && res.candidates[0] && res.candidates[0].content.parts[0].text) || '{}';
+          var cl = t.replace(/```json|```/gi, '').trim();
+          var obj = JSON.parse(cl.slice(cl.indexOf('{'), cl.lastIndexOf('}') + 1));
+          var count = showCards(obj.findings || []);
+          msg.textContent = count > 0
+            ? ('정밀 검수 완료 (' + count + '건) — 말풍선을 탭하면 교정안이 복사됩니다.')
+            : '정밀 검수 완료: 맞춤법 및 문장 적절성에서 수정할 사항이 보이지 않습니다.';
+        })
+        .catch(function (e) {
+          msg.textContent = '오류: ' + (e && e.message ? e.message : '실패');
+        });
+    };
+
+    var modal = document.getElementById('modal');
+    document.getElementById('apiBtn').onclick = function () {
+      document.getElementById('keyInp').value = localStorage.getItem('gemini_api_key') || '';
+      modal.style.display = 'flex';
+    };
+    document.getElementById('closeBtn').onclick = function () { modal.style.display = 'none'; };
+    document.getElementById('saveBtn').onclick = function () {
+      localStorage.setItem('gemini_api_key', document.getElementById('keyInp').value.trim());
+      modal.style.display = 'none';
+      msg.textContent = '키 저장됨';
+    };
+  </script>
+</body>
+</html>
