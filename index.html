@@ -9,6 +9,17 @@
     body { background: #0f172a; color: #fff; height: 100vh; overflow: hidden; }
     video, img { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1; }
     img { display: none; z-index: 2; }
+
+    #focusRing {
+      display: none; position: fixed; width: 70px; height: 70px;
+      border: 2px solid #facc15; border-radius: 50%; transform: translate(-50%, -50%);
+      pointer-events: none; z-index: 15; animation: focusPulse 0.65s ease-out forwards;
+    }
+    @keyframes focusPulse {
+      0% { transform: translate(-50%, -50%) scale(1.35); opacity: 1; }
+      100% { transform: translate(-50%, -50%) scale(0.95); opacity: 0; }
+    }
+
     header {
       position: fixed; top: 0; left: 0; right: 0; z-index: 20;
       display: flex; justify-content: space-between; align-items: center;
@@ -19,13 +30,17 @@
       padding: 12px; background: rgba(15, 23, 42, 0.95);
       display: flex; flex-direction: column; gap: 8px;
     }
-    .row { display: flex; gap: 8px; }
+    .row { display: flex; gap: 8px; align-items: center; }
+    .focus-bar { display: flex; gap: 8px; align-items: center; font-size: 12px; color: #facc15; }
+    #focusSlider { flex: 1; accent-color: #facc15; }
+
     button {
       background: #2563eb; color: #fff; border: none; border-radius: 8px;
       padding: 12px; font-size: 14px; font-weight: 700; cursor: pointer;
     }
     button.sub { background: #334155; font-size: 12px; padding: 8px 10px; }
     #msg { font-size: 12px; color: #e2e8f0; }
+
     #layer { position: fixed; inset: 0; z-index: 10; pointer-events: none; }
     svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
     .dot {
@@ -49,6 +64,7 @@
 <body>
   <video id="v" autoplay playsinline muted></video>
   <img id="p" alt="캡처" />
+  <div id="focusRing"></div>
   <canvas id="c" style="display:none;"></canvas>
 
   <div id="layer">
@@ -57,7 +73,7 @@
   </div>
 
   <header>
-    <span>생기부 스캐너 (정상)</span>
+    <span>생기부 스캐너</span>
     <div class="row">
       <button type="button" class="sub" id="camBtn">카메라 켜기</button>
       <button type="button" class="sub" id="apiBtn">API 설정</button>
@@ -65,7 +81,12 @@
   </header>
 
   <footer>
-    <div id="msg">대기 중. 버튼을 눌러 테스트하세요.</div>
+    <div class="focus-bar">
+      <span id="focusLabel">초점 자동</span>
+      <input type="range" id="focusSlider" min="0" max="100" value="50" />
+      <button type="button" class="sub" id="autoFocusBtn" style="color:#facc15; background:rgba(250,204,21,0.15);">자동초점</button>
+    </div>
+    <div id="msg">15~25cm 거리를 두고 글자를 터치해 초점을 맞춘 뒤 [문서 스캔]을 누르세요.</div>
     <div class="row">
       <button type="button" style="flex:1;" id="scanBtn">문서 스캔</button>
       <button type="button" class="sub" id="retakeBtn">다시 찍기</button>
@@ -88,19 +109,4 @@
     var p = document.getElementById('p');
     var c = document.getElementById('c');
     var ctx = c.getContext('2d');
-    var msg = document.getElementById('msg');
-    var boxes = document.getElementById('boxes');
-    var svg = document.getElementById('s');
-    var stream = null;
-    var frozen = false;
-    var items = [];
-    var dragEl = null;
-    var off = { x: 0, y: 0 };
-
-    document.getElementById('camBtn').onclick = function () {
-      msg.textContent = '카메라 연결 시도...';
-      if (stream) {
-        stream.getTracks().forEach(function (t) { try { t.stop(); } catch (_) {} });
-      }
-      navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })
-        .
+    var focus
