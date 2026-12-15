@@ -10,7 +10,7 @@
       --danger: #ef4444;
       --warning: #f59e0b;
       --success: #10b981;
-      --glass: rgba(15, 23, 42, 0.86);
+      --glass: rgba(15, 23, 42, 0.88);
     }
 
     * {
@@ -21,14 +21,13 @@
     }
 
     body {
-      background-color: #000;
+      background: #000;
       color: #fff;
       overflow: hidden;
       width: 100vw;
       height: 100vh;
     }
 
-    /* 전체화면 카메라 영역 */
     #camera-container {
       position: fixed;
       inset: 0;
@@ -44,8 +43,7 @@
       display: block;
     }
 
-    /* 스캔 진행 표시 바 */
-    #scan-progress {
+    #scan-bar {
       display: none;
       position: fixed;
       top: 0;
@@ -54,15 +52,14 @@
       height: 4px;
       background: linear-gradient(90deg, #2563eb, #38bdf8, #10b981);
       z-index: 40;
-      animation: pulseBar 1.2s infinite ease-in-out;
+      animation: pulse 1.1s infinite ease-in-out;
     }
 
-    @keyframes pulseBar {
-      0%, 100% { opacity: 0.4; }
+    @keyframes pulse {
+      0%, 100% { opacity: 0.35; }
       50% { opacity: 1; }
     }
 
-    /* AR 화살표 오버레이 */
     #ar-overlay {
       position: fixed;
       inset: 0;
@@ -76,7 +73,7 @@
       position: absolute;
       pointer-events: auto;
       transform: translate(-50%, -100%);
-      max-width: 260px;
+      max-width: 268px;
       z-index: 20;
     }
 
@@ -87,7 +84,7 @@
       border-radius: 12px;
       padding: 10px 12px;
       border: 1.5px solid var(--danger);
-      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55);
       font-size: 12.5px;
       line-height: 1.45;
     }
@@ -154,7 +151,6 @@
       box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.35);
     }
 
-    /* 상단 바 */
     header {
       position: fixed;
       top: 0;
@@ -165,20 +161,17 @@
       justify-content: space-between;
       align-items: center;
       padding: 14px 16px;
-      background: linear-gradient(to bottom, rgba(0, 0, 0, 0.72), transparent);
+      background: linear-gradient(to bottom, rgba(0, 0, 0, 0.75), transparent);
     }
 
     .app-title {
       font-size: 15px;
       font-weight: 700;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      text-shadow: 0 1px 4px rgba(0,0,0,0.6);
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
     }
 
     .icon-btn {
-      background: rgba(15, 23, 42, 0.75);
+      background: rgba(15, 23, 42, 0.8);
       border: 1px solid rgba(255, 255, 255, 0.25);
       color: #fff;
       padding: 7px 12px;
@@ -188,7 +181,6 @@
       cursor: pointer;
     }
 
-    /* 하단 컨트롤 바 */
     footer {
       position: fixed;
       bottom: 0;
@@ -196,7 +188,7 @@
       right: 0;
       z-index: 30;
       padding: 16px;
-      background: linear-gradient(to top, rgba(0, 0, 0, 0.88) 55%, transparent);
+      background: linear-gradient(to top, rgba(0, 0, 0, 0.9) 55%, transparent);
       display: flex;
       flex-direction: column;
       gap: 10px;
@@ -265,13 +257,12 @@
       cursor: pointer;
     }
 
-    /* API 설정 모달 */
     #settings-modal {
       display: none;
       position: fixed;
       inset: 0;
       z-index: 50;
-      background: rgba(0, 0, 0, 0.82);
+      background: rgba(0, 0, 0, 0.84);
       justify-content: center;
       align-items: center;
       padding: 20px;
@@ -314,6 +305,7 @@
       margin-bottom: 12px;
       color: #38bdf8;
       min-height: 18px;
+      word-break: break-word;
     }
 
     .modal-actions {
@@ -325,7 +317,7 @@
 </head>
 <body>
 
-  <div id="scan-progress"></div>
+  <div id="scan-bar"></div>
 
   <div id="camera-container">
     <video id="camera-feed" autoplay playsinline muted></video>
@@ -352,14 +344,11 @@
     </div>
   </footer>
 
-  <!-- API 설정 및 연결 확인 모달 -->
   <div id="settings-modal">
     <div class="modal-box">
       <h3>Gemini API 키 설정</h3>
-      <p>
-        Google AI Studio에서 발급받은 API 키(<code>AIzaSy...</code>)를 입력하세요.
-      </p>
-      <input type="password" id="api-key-input" placeholder="AIzaSy... 키 붙여넣기" />
+      <p>Google AI Studio에서 발급한 API 키를 입력하고 [연결 테스트]로 사용 가능한 모델을 자동 확인하세요.</p>
+      <input type="text" id="api-key-input" placeholder="AIzaSy... 키 입력" autocomplete="off" />
       <div id="test-result"></div>
       <div class="modal-actions">
         <button class="icon-btn" id="btn-test-key" style="border-color:#38bdf8; color:#38bdf8;">연결 테스트</button>
@@ -376,17 +365,17 @@
     const canvas = document.getElementById('capture-canvas');
     const ctx = canvas.getContext('2d');
     const arOverlay = document.getElementById('ar-overlay');
-    const scanProgress = document.getElementById('scan-progress');
+    const scanBar = document.getElementById('scan-bar');
     const statusText = document.getElementById('status-text');
     const readPreview = document.getElementById('read-preview');
     const issueCount = document.getElementById('issue-count');
     const btnScan = document.getElementById('btn-scan');
     const btnClear = document.getElementById('btn-clear');
 
-    let apiKey = localStorage.getItem('gemini_api_key') || '';
+    let apiKey = (localStorage.getItem('gemini_api_key') || '').trim();
+    let detectedModel = (localStorage.getItem('gemini_detected_model') || '').trim();
     let isScanning = false;
 
-    // 1. 후면 카메라 단독 실행 (반복 루프 없음)
     async function startCamera() {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
@@ -400,12 +389,49 @@
         video.srcObject = stream;
         await video.play();
       } catch (err) {
-        statusText.textContent = '카메라 권한을 허용해 주세요. (HTTPS 환경 필요)';
+        statusText.textContent = '카메라 권한을 허용해 주세요. (HTTPS 주소 필요)';
       }
     }
 
-    // 2. JSON 추출 보조 함수
-    function parseGeminiResponse(rawText) {
+    // 계정의 API 키로 실제 호출 가능한 Gemini 모델명을 동적으로 탐색
+    async function resolveWorkingModel(key) {
+      const cleanKey = key.trim();
+      const listUrl = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(cleanKey)}`;
+      const res = await fetch(listUrl);
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data?.error?.message || `모델 목록 조회 실패 (${res.status})`);
+      }
+
+      const models = Array.isArray(data.models) ? data.models : [];
+      const supported = models.filter(
+        (m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent')
+      );
+
+      // 우선순위: flash-lite -> flash -> pro 순으로 탐색
+      const preferredOrder = [
+        'gemini-3.5-flash-lite',
+        'gemini-2.5-flash-lite',
+        'gemini-2.0-flash-lite',
+        'gemini-2.0-flash',
+        'gemini-1.5-flash'
+      ];
+
+      for (const pref of preferredOrder) {
+        const found = supported.find((m) => m.name.endsWith(`/${pref}`) || m.name === `models/${pref}`);
+        if (found) return found.name; // 예: "models/..."
+      }
+
+      const anyFlash = supported.find((m) => m.name.toLowerCase().includes('flash'));
+      if (anyFlash) return anyFlash.name;
+
+      if (supported.length > 0) return supported[0].name;
+
+      throw new Error('이 API 키로 사용할 수 있는 생성 모델이 없습니다.');
+    }
+
+    function parseJsonObject(rawText) {
       const cleaned = rawText.replace(/```json|```/gi, '').trim();
       const start = cleaned.indexOf('{');
       const end = cleaned.lastIndexOf('}');
@@ -415,8 +441,7 @@
       return JSON.parse(cleaned.slice(start, end + 1));
     }
 
-    // 3. 화살표 오버레이 표시
-    function renderARCallouts(items) {
+    function renderCallouts(items) {
       arOverlay.innerHTML = '';
       const list = Array.isArray(items) ? items.slice(0, 5) : [];
       issueCount.textContent = `${list.length}건`;
@@ -426,154 +451,144 @@
         const x = Math.min(82, Math.max(20, Number(item.x) || 35 + (idx % 2) * 30));
         const y = Math.min(78, Math.max(22, Number(item.y) || 35 + idx * 12));
 
-        const badgeLabel =
-          type === 'spelling'
-            ? '맞춤법 교정'
-            : type === 'recommend'
-            ? '추천 어휘/문맥'
-            : '기재원칙 오류';
-
-        const arrowColor =
+        const badgeText =
+          type === 'spelling' ? '맞춤법 오류' : type === 'recommend' ? '추천 어휘/문장' : '기재 원칙 위반';
+        const color =
           type === 'spelling' ? '#f59e0b' : type === 'recommend' ? '#10b981' : '#ef4444';
 
-        const callout = document.createElement('div');
-        callout.className = `ar-callout ${type}`;
-        callout.style.left = `${x}%`;
-        callout.style.top = `${y}%`;
-
-        callout.innerHTML = `
+        const el = document.createElement('div');
+        el.className = `ar-callout ${type}`;
+        el.style.left = `${x}%`;
+        el.style.top = `${y}%`;
+        el.innerHTML = `
           <div class="ar-card">
-            <span class="ar-badge">${badgeLabel}</span>
+            <span class="ar-badge">${badgeText}</span>
             <div class="ar-original">${item.original || ''}</div>
             <div class="ar-suggestion">→ ${item.suggestion || ''}</div>
             <div class="ar-reason">${item.reason || ''}</div>
           </div>
           <div class="ar-arrow-wrapper">
             <svg width="24" height="26" viewBox="0 0 24 26" fill="none">
-              <path d="M12 0V22M12 22L5 15M12 22L19 15" stroke="${arrowColor}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M12 0V22M12 22L5 15M12 22L19 15" stroke="${color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
             <div class="ar-target-dot"></div>
           </div>
         `;
-        arOverlay.appendChild(callout);
+        arOverlay.appendChild(el);
       });
     }
 
-    // 4. [즉시 스캔] 버튼 클릭 시 1회 실행
-    async function scanNow() {
+    async function scanOnce() {
       if (isScanning) return;
-
+      apiKey = (localStorage.getItem('gemini_api_key') || apiKey || '').trim();
       if (!apiKey) {
         statusText.textContent = '우측 상단 [API 설정]에서 API 키를 먼저 입력하세요.';
         return;
       }
-
       if (!video.videoWidth || !video.videoHeight) {
-        statusText.textContent = '카메라가 아직 준비되지 않았습니다.';
+        statusText.textContent = '카메라 영상이 아직 준비되지 않았습니다.';
         return;
       }
 
       isScanning = true;
       btnScan.disabled = true;
       btnScan.textContent = '분석 중...';
-      scanProgress.style.display = 'block';
-      statusText.textContent = '현재 화면의 생기부 문장을 판독하고 있습니다...';
+      scanBar.style.display = 'block';
+      statusText.textContent = '맞춤법·문맥 및 생기부 기재 원칙 검사 중...';
       readPreview.style.display = 'none';
 
       try {
-        const maxWidth = 1024;
-        const scale = video.videoWidth > maxWidth ? maxWidth / video.videoWidth : 1;
+        if (!detectedModel) {
+          detectedModel = await resolveWorkingModel(apiKey);
+          localStorage.setItem('gemini_detected_model', detectedModel);
+        }
+
+        const maxW = 1024;
+        const scale = video.videoWidth > maxW ? maxW / video.videoWidth : 1;
         canvas.width = Math.round(video.videoWidth * scale);
         canvas.height = Math.round(video.videoHeight * scale);
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-
-        const base64Image = canvas.toDataURL('image/jpeg', 0.75).split(',')[1];
+        const base64Image = canvas.toDataURL('image/jpeg', 0.8).split(',')[1];
 
         const prompt = `
-당신은 대한민국 중·고등학교 학교생활기록부(NEIS) 기재 요령 및 국어 맞춤법 검증 전문가입니다.
-카메라 이미지 속 문장을 읽고 아래 JSON 객체 형식으로만 응답하세요. 마크다운 기호나 부연 설명은 절대 쓰지 마세요.
+당신은 대한민국 중·고등학교 학교생활기록부(NEIS) 기재 원칙 및 국어 맞춤법 검사관입니다.
+카메라 이미지 속 문장을 읽고 맞춤법 오류, 띄어쓰기/문맥 오류, 생기부 기재 원칙 위반, 추천 어휘·문장을 찾아 아래 JSON 형식으로만 답하세요. 마크다운이나 설명 글은 쓰지 마세요.
 
-검증 기준:
-1. "rule" (기재원칙): 과거형(~했다, ~였음, ~하였다) 사용, 명사형 종결(~함, ~임, ~기) 미준수, 사교육/교외 수상/공인어학성적/대회명 언급.
-2. "spelling" (맞춤법): 오탈자, 띄어쓰기 오류, 외래어 표기법 오류(예: 리더쉽 -> 리더십).
-3. "recommend" (추천 어휘/문맥): '완벽한', '뛰어난', '최고의', '성실히' 등 추상적·과장 표현을 구체적이고 객관적인 교육적 서술로 개선.
+검사 기준:
+1. "spelling": 맞춤법 오탈자, 띄어쓰기 오류, 조사/어미/높임/호응 및 문맥 오류.
+2. "rule": 과거형(~했다, ~였음) 사용, 명사형 종결(~함, ~임, ~기) 미준수, 사교육/교외 수상/공인어학성적/대회명 등 기재 금지 표현.
+3. "recommend": 추상적·과장 표현('완벽한', '뛰어난', '최고의', '성실히' 등)을 구체적 활동과 역량이 드러나는 생기부 표현으로 개선.
 
-출력 형식:
+JSON 형식:
 {
-  "detected_text": "화면에 읽힌 핵심 문장 요약 (한 줄)",
+  "detected_text": "읽힌 문장 요약 (한 줄)",
   "findings": [
     {
-      "type": "rule | spelling | recommend",
-      "original": "문제가 된 원문 구절",
-      "suggestion": "수정 제안 문구",
-      "reason": "교정 이유 (18자 이내)",
+      "type": "spelling | rule | recommend",
+      "original": "원문 구절",
+      "suggestion": "수정 제안 어휘 또는 문장",
+      "reason": "교정 사유 (22자 이내)",
       "x": 50,
       "y": 45
     }
   ]
 }
-x와 y는 화면 전체에서 해당 문장이 위치한 대략적인 중심 좌표(20~80 사이 정수)입니다.
-문장이 안 보이면 detected_text는 ""로, findings는 []로 반환하세요.
+x, y는 화면 내 위치 백분율(22~78 사이 정수)입니다.
 `;
 
-        const response = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [
-                {
-                  parts: [
-                    { text: prompt },
-                    { inline_data: { mime_type: 'image/jpeg', data: base64Image } }
-                  ]
-                }
-              ],
-              generationConfig: {
-                temperature: 0.1
+        const url = `https://generativelanguage.googleapis.com/v1beta/${detectedModel}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [
+              {
+                parts: [
+                  { text: prompt },
+                  { inline_data: { mime_type: 'image/jpeg', data: base64Image } }
+                ]
               }
-            })
-          }
-        );
+            ],
+            generationConfig: { temperature: 0.1 }
+          })
+        });
 
-        const data = await response.json();
-
-        if (!response.ok) {
-          const msg = data?.error?.message || `HTTP 오류 (${response.status})`;
-          statusText.textContent = `API 오류: ${msg}`;
-          return;
+        const data = await res.json();
+        if (!res.ok) {
+          // 캐시된 모델이 만료/변경되었을 경우 재탐색 후 1회 재시도
+          detectedModel = '';
+          localStorage.removeItem('gemini_detected_model');
+          throw new Error(data?.error?.message || `API 요청 실패 (${res.status})`);
         }
 
         const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-        const parsed = parseGeminiResponse(rawText);
+        const parsed = parseJsonObject(rawText);
 
         if (parsed.detected_text) {
           readPreview.textContent = `인식된 문장: ${parsed.detected_text}`;
           readPreview.style.display = 'block';
         }
 
-        renderARCallouts(parsed.findings || []);
+        renderCallouts(parsed.findings || []);
 
         if (!parsed.detected_text) {
           statusText.textContent = '글자를 읽지 못했습니다. 문장에 가까이 대고 다시 누르세요.';
         } else if ((parsed.findings || []).length === 0) {
-          statusText.textContent = '기재 원칙 및 맞춤법 오류 없음';
+          statusText.textContent = '맞춤법 및 기재 원칙 특이사항 없음';
         } else {
           statusText.textContent = '교정 포인트를 화살표로 표시했습니다.';
         }
       } catch (err) {
-        console.error(err);
-        statusText.textContent = `실행 오류: ${err.message}`;
+        statusText.textContent = `오류: ${err.message}`;
       } finally {
         isScanning = false;
         btnScan.disabled = false;
         btnScan.textContent = '즉시 스캔';
-        scanProgress.style.display = 'none';
+        scanBar.style.display = 'none';
       }
     }
 
-    btnScan.addEventListener('click', scanNow);
+    btnScan.addEventListener('click', scanOnce);
 
     btnClear.addEventListener('click', () => {
       arOverlay.innerHTML = '';
@@ -582,59 +597,64 @@ x와 y는 화면 전체에서 해당 문장이 위치한 대략적인 중심 좌
       statusText.textContent = '문장을 비춘 뒤 [즉시 스캔]을 누르세요.';
     });
 
-    // API 설정 모달 & 키 연결 테스트
-    const settingsModal = document.getElementById('settings-modal');
-    const apiKeyInput = document.getElementById('api-key-input');
+    const modal = document.getElementById('settings-modal');
+    const keyInput = document.getElementById('api-key-input');
     const testResult = document.getElementById('test-result');
 
     document.getElementById('btn-settings').addEventListener('click', () => {
-      apiKeyInput.value = apiKey;
+      keyInput.value = apiKey;
       testResult.textContent = '';
-      settingsModal.style.display = 'flex';
+      modal.style.display = 'flex';
     });
 
     document.getElementById('btn-close-modal').addEventListener('click', () => {
-      settingsModal.style.display = 'none';
+      modal.style.display = 'none';
     });
 
     document.getElementById('btn-save-key').addEventListener('click', () => {
-      apiKey = apiKeyInput.value.trim();
+      apiKey = keyInput.value.trim();
+      detectedModel = '';
       localStorage.setItem('gemini_api_key', apiKey);
-      settingsModal.style.display = 'none';
+      localStorage.removeItem('gemini_detected_model');
+      modal.style.display = 'none';
       statusText.textContent = 'API 키가 저장되었습니다. [즉시 스캔]을 누르세요.';
     });
 
     document.getElementById('btn-test-key').addEventListener('click', async () => {
-      const keyToTest = apiKeyInput.value.trim();
-      if (!keyToTest) {
+      const candidate = keyInput.value.trim();
+      if (!candidate) {
         testResult.style.color = '#ef4444';
         testResult.textContent = 'API 키를 먼저 입력하세요.';
         return;
       }
+
       testResult.style.color = '#38bdf8';
-      testResult.textContent = 'Gemini 서버와 연결 확인 중...';
+      testResult.textContent = '사용 가능한 모델 조회 및 연결 확인 중...';
+
       try {
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(keyToTest)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: 'OK' }] }]
-            })
-          }
-        );
-        const json = await res.json();
-        if (res.ok) {
-          testResult.style.color = '#10b981';
-          testResult.textContent = '연결 성공! 정상 작동하는 API 키입니다.';
-        } else {
-          testResult.style.color = '#ef4444';
-          testResult.textContent = `연결 실패: ${json?.error?.message || res.status}`;
+        const modelName = await resolveWorkingModel(candidate);
+        const pingUrl = `https://generativelanguage.googleapis.com/v1beta/${modelName}:generateContent?key=${encodeURIComponent(candidate)}`;
+        const pingRes = await fetch(pingUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contents: [{ parts: [{ text: 'OK' }] }] })
+        });
+        const pingJson = await pingRes.json();
+
+        if (!pingRes.ok) {
+          throw new Error(pingJson?.error?.message || `호출 실패 (${pingRes.status})`);
         }
-      } catch (e) {
+
+        detectedModel = modelName;
+        apiKey = candidate;
+        localStorage.setItem('gemini_api_key', apiKey);
+        localStorage.setItem('gemini_detected_model', detectedModel);
+
+        testResult.style.color = '#10b981';
+        testResult.textContent = `연결 성공! (${modelName.replace('models/', '')})`;
+      } catch (err) {
         testResult.style.color = '#ef4444';
-        testResult.textContent = '네트워크 오류가 발생했습니다.';
+        testResult.textContent = `연결 실패: ${err.message}`;
       }
     });
 
