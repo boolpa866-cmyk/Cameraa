@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="referrer" content="no-referrer" />
-  <title>생기부 문서 스캐너 v26</title>
+  <title>생기부 문서 스캐너 v28</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif; }
     body { background: #0f172a; color: #fff; height: 100vh; overflow: hidden; }
@@ -21,7 +21,6 @@
       100% { transform: translate(-50%, -50%) scale(0.95); opacity: 0; }
     }
 
-    /* 개인정보 보호용 드래그 가림막 */
     .mask-box {
       display: none; position: fixed; z-index: 18;
       width: 140px; height: 42px;
@@ -41,9 +40,9 @@
     header {
       position: fixed; top: 0; left: 0; right: 0; z-index: 30;
       display: flex; justify-content: space-between; align-items: center;
-      padding: 10px 12px; background: rgba(15, 23, 42, 0.94); gap: 6px;
+      padding: 10px 10px; background: rgba(15, 23, 42, 0.94); gap: 4px;
     }
-    .title-area { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 13.5px; }
+    .title-area { display: flex; align-items: center; gap: 5px; font-weight: 700; font-size: 13px; white-space: nowrap; }
     .ver { font-size: 10px; color: #38bdf8; background: #1e293b; border: 1px solid #334155; padding: 2px 6px; border-radius: 999px; }
 
     footer {
@@ -51,7 +50,7 @@
       padding: 10px 14px 16px; background: rgba(15, 23, 42, 0.96);
       display: flex; flex-direction: column; gap: 7px;
     }
-    .row { display: flex; gap: 6px; align-items: center; }
+    .row { display: flex; gap: 5px; align-items: center; }
     .ctrl-bar { display: flex; gap: 8px; align-items: center; font-size: 11.5px; color: #facc15; }
     .ctrl-bar.zoom { color: #38bdf8; }
     .ctrl-label { min-width: 58px; font-weight: 700; }
@@ -63,8 +62,8 @@
       padding: 12px; font-size: 14px; font-weight: 700; cursor: pointer;
       touch-action: manipulation;
     }
-    button.sub { background: #334155; font-size: 11px; padding: 7px 9px; }
-    button.danger { background: #7f1d1d; color: #fecaca; font-size: 11px; padding: 7px 9px; }
+    button.sub { background: #334155; font-size: 11px; padding: 7px 8px; white-space: nowrap; }
+    button.danger { background: #7f1d1d; color: #fecaca; font-size: 11px; padding: 7px 8px; white-space: nowrap; }
     #msg { font-size: 12px; color: #e2e8f0; line-height: 1.4; word-break: break-word; }
 
     #layer { position: fixed; inset: 0; z-index: 12; pointer-events: none; }
@@ -77,7 +76,7 @@
     }
 
     .card {
-      position: absolute; width: 228px; background: rgba(15, 23, 42, 0.95);
+      position: absolute; width: 236px; background: rgba(15, 23, 42, 0.96);
       border: 1.5px solid #ef4444; border-radius: 11px; padding: 8px 10px;
       font-size: 12px; line-height: 1.38; pointer-events: auto; touch-action: none;
       user-select: none; -webkit-user-select: none; cursor: grab;
@@ -86,9 +85,10 @@
     .card.dragging { cursor: grabbing; z-index: 40; }
 
     .card-top {
-      display: flex; justify-content: space-between; align-items: center;
+      display: flex; justify-content: space-between; align-items: center; gap: 4px;
       margin-bottom: 4px; font-size: 10px; color: #94a3b8;
     }
+    .card-actions { display: flex; gap: 4px; align-items: center; }
     .copy-pill {
       background: rgba(56, 189, 248, 0.18); color: #38bdf8;
       border: 1px solid rgba(56, 189, 248, 0.45);
@@ -98,16 +98,55 @@
       background: rgba(16, 185, 129, 0.25); color: #10b981;
       border-color: rgba(16, 185, 129, 0.6);
     }
+    .fix-pill {
+      background: rgba(239, 68, 68, 0.2); color: #fca5a5;
+      border: 1px solid rgba(248, 113, 113, 0.45);
+      padding: 2px 6px; border-radius: 5px; font-weight: 700; font-size: 10px;
+    }
     .orig-txt { text-decoration: line-through; color: #94a3b8; font-size: 11px; }
     .sug-txt { font-weight: 700; color: #fff; font-size: 12.5px; margin-top: 2px; }
     .why-txt { color: #94a3b8; font-size: 10.5px; margin-top: 3px; }
 
-    #modal {
+    .modal-backdrop {
       display: none; position: fixed; inset: 0; z-index: 60;
       background: rgba(0, 0, 0, 0.85); justify-content: center; align-items: center; padding: 16px;
     }
-    .box { background: #1e293b; padding: 16px; border-radius: 12px; width: 100%; max-width: 360px; }
-    input[type="text"] { width: 100%; padding: 10px; margin: 10px 0; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #fff; }
+    .box {
+      background: #1e293b; border: 1px solid #334155; padding: 18px;
+      border-radius: 14px; width: 100%; max-width: 390px; max-height: 85vh; overflow-y: auto;
+    }
+    .warn-box {
+      background: rgba(127, 29, 29, 0.35); border: 1px solid rgba(248, 113, 113, 0.5);
+      color: #fecaca; padding: 10px 12px; border-radius: 9px;
+      font-size: 12px; line-height: 1.5; margin: 10px 0; font-weight: 600;
+    }
+    .guide-list {
+      background: #0f172a; border: 1px solid #334155; border-radius: 9px;
+      padding: 12px 14px; font-size: 13px; line-height: 1.65; color: #e2e8f0; margin-bottom: 10px;
+    }
+    .rule-list-box {
+      background: #0f172a; border: 1px solid #334155; border-radius: 9px;
+      padding: 8px 10px; margin: 8px 0 12px; max-height: 150px; overflow-y: auto;
+      font-size: 11.5px; color: #cbd5e1;
+    }
+    .rule-item {
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 6px;
+      padding: 6px 0; border-bottom: 1px solid #1e293b; line-height: 1.4;
+    }
+    .rule-item:last-child { border-bottom: none; }
+    .rule-del {
+      background: #334155; color: #fca5a5; border: none; border-radius: 5px;
+      padding: 2px 6px; font-size: 10px; font-weight: 700; flex-shrink: 0;
+    }
+    .preview-bad {
+      background: rgba(15, 23, 42, 0.85); border: 1px solid #334155; border-radius: 8px;
+      padding: 8px 10px; font-size: 11.5px; color: #cbd5e1; margin: 8px 0; line-height: 1.45;
+    }
+    input[type="text"], textarea {
+      width: 100%; padding: 10px; margin: 8px 0 10px; border-radius: 8px;
+      border: 1px solid #475569; background: #0f172a; color: #fff; font-size: 12.5px;
+    }
+    textarea { min-height: 78px; resize: vertical; line-height: 1.45; }
   </style>
 </head>
 <body>
@@ -125,9 +164,10 @@
   <header>
     <div class="title-area">
       <span>생기부 스캐너</span>
-      <span class="ver">v26</span>
+      <span class="ver">v28</span>
     </div>
     <div class="row">
+      <button type="button" class="sub" id="helpBtn">사용법</button>
       <button type="button" class="sub" id="maskBtn">가림막</button>
       <button type="button" class="sub" id="camBtn">카메라</button>
       <button type="button" class="sub" id="apiBtn">API</button>
@@ -146,17 +186,54 @@
       <input type="range" id="focusSlider" min="0" max="100" value="50" />
       <button type="button" class="sub" id="autoFocusBtn" style="color:#facc15; background:rgba(250,204,21,0.15);">자동초점</button>
     </div>
-    <div id="msg">v26 보안 모드. 개인정보는 [가림막]으로 가린 뒤 스캔하세요.</div>
+    <div id="msg">v28 준비 완료. 잘못된 규칙은 카드의 [오류 정정]으로 문장형 등록이 가능합니다.</div>
     <div class="row">
       <button type="button" style="flex:1;" id="scanBtn">문서 스캔</button>
       <button type="button" class="sub" id="retakeBtn">다시 찍기</button>
     </div>
   </footer>
 
-  <div id="modal">
+  <!-- 문장형 규칙 정정 모달 -->
+  <div id="ruleModal" class="modal-backdrop">
+    <div class="box">
+      <div style="font-weight:700; font-size:15px;">잘못된 검수 규칙 정정</div>
+      <div style="font-size:11.5px; color:#94a3b8; margin-top:4px;">
+        AI가 적용한 잘못된 기준을 문장형 규칙으로 정정해 두면, 이후 스캔에서 같은 오류를 반복하지 않습니다.
+      </div>
+      <div id="rejectPreview" class="preview-bad"></div>
+      <textarea id="ruleSentenceInp" placeholder="예: '~함' 종결 어미는 이미 올바른 표현이므로 수정 대상으로 잡지 말 것"></textarea>
+      <div class="row" style="justify-content:flex-end;">
+        <button type="button" class="sub" id="cancelRuleBtn">취소</button>
+        <button type="button" id="saveRuleBtn">규칙 저장 및 반영</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 사용법 및 등록 규칙 관리 모달 -->
+  <div id="helpModal" class="modal-backdrop">
+    <div class="box">
+      <div style="font-weight:700; font-size:15px;">사용법 안내</div>
+      <div class="warn-box">주의 : 개인정보는 찍지않기, 구글 개인 API키로 공유 금지</div>
+      <div class="guide-list">
+        <div>1. 카메라 누르기. 문서스캔. 다시찍기</div>
+        <div style="font-size:11.5px; color:#94a3b8; margin-top:6px;">
+          · 잘못된 수정안이 나오면 [오류 정정]을 눌러 문장형 규칙으로 교정할 수 있습니다.
+        </div>
+      </div>
+      <div id="learnedCountTxt" style="font-size:12px; font-weight:700; color:#38bdf8;"></div>
+      <div id="ruleListContainer" class="rule-list-box"></div>
+      <div class="row" style="justify-content:space-between;">
+        <button type="button" class="sub" id="resetLearnedBtn">전체 규칙 초기화</button>
+        <button type="button" id="closeHelpBtn">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- API 설정 모달 -->
+  <div id="modal" class="modal-backdrop">
     <div class="box">
       <div style="font-weight:700;">Gemini API 키 설정</div>
-      <div style="font-size:11.5px; color:#94a3b8; margin-top:4px;">공용 기기라면 저장하지 않고 이번 세션만 사용하는 것을 권장합니다.</div>
+      <div style="font-size:11.5px; color:#94a3b8; margin-top:4px;">구글 개인 API키는 외부에 공유하지 마세요.</div>
       <input type="text" id="keyInp" placeholder="AIzaSy..." />
       <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:#cbd5e1; margin-bottom:10px;">
         <input type="checkbox" id="persistKeyChk" />
@@ -202,10 +279,56 @@
     var downPos = { x: 0, y: 0 };
     var off = { x: 0, y: 0 };
     var moved = false;
+    var suppressedAction = null;
+    var pendingRejectCard = null;
 
     window.onerror = function (m) {
       if (msg) msg.textContent = '오류: ' + m;
     };
+
+    function normKey(str) {
+      return String(str || '').replace(/\s+/g, '').replace(/[.]+$/g, '').toLowerCase();
+    }
+
+    function loadCustomRules() {
+      try {
+        var raw = localStorage.getItem('custom_rule_sentences_v1');
+        var arr = raw ? JSON.parse(raw) : [];
+        return Array.isArray(arr) ? arr : [];
+      } catch (_) {
+        return [];
+      }
+    }
+
+    function saveCustomRules(arr) {
+      try {
+        localStorage.setItem('custom_rule_sentences_v1', JSON.stringify(arr));
+      } catch (_) {}
+    }
+
+    function addCustomRule(sentence, original, suggestion) {
+      var cleanRule = String(sentence || '').trim();
+      if (!cleanRule) return;
+      var list = loadCustomRules();
+      list.push({
+        id: String(Date.now()),
+        rule: cleanRule,
+        orig: normKey(original),
+        sug: normKey(suggestion),
+        sample: String(original || '').trim()
+      });
+      saveCustomRules(list);
+    }
+
+    function isFilteredByCustomRules(f) {
+      var o = normKey(f && f.original);
+      var s = normKey(f && f.suggestion);
+      if (!o || !s || o === s) return true;
+      var list = loadCustomRules();
+      return list.some(function (item) {
+        return item.orig && item.orig === o && (!item.sug || item.sug === s);
+      });
+    }
 
     function getActiveApiKey() {
       if (sessionApiKey) return sessionApiKey.trim();
@@ -235,16 +358,15 @@
       clearFindingsOnly();
       frozen = false;
       v.style.display = 'block';
-      msg.textContent = '화면·캡처 이미지·검토 결과를 메모리에서 즉시 비웠습니다.';
+      msg.textContent = '화면·캡처 이미지·검토 결과를 초기화했습니다.';
     }
 
     document.getElementById('wipeBtn').onclick = wipeAllSessionData;
 
-    // 가림막 표시 및 드래그 이동
     document.getElementById('maskBtn').onclick = function () {
       var visible = maskBox.style.display === 'flex';
       maskBox.style.display = visible ? 'none' : 'flex';
-      msg.textContent = visible ? '개인정보 가림막을 숨겼습니다.' : '가림막을 끌어 이름·학번 등 민감 정보를 가리세요.';
+      msg.textContent = visible ? '개인정보 가림막을 숨겼습니다.' : '가림막을 끌어 개인정보를 가리세요.';
     };
 
     maskBox.addEventListener('pointerdown', function (e) {
@@ -262,7 +384,7 @@
           pillEl.textContent = '복사 완료';
           pillEl.classList.add('copied');
           setTimeout(function () {
-            pillEl.textContent = '탭하여 복사';
+            pillEl.textContent = '복사';
             pillEl.classList.remove('copied');
           }, 1500);
         }
@@ -386,7 +508,7 @@
           frozen = false;
           v.play().catch(function () {});
           setTimeout(function () {
-            msg.textContent = '카메라 켜짐. 민감 정보는 가림막으로 가린 뒤 스캔하세요.';
+            msg.textContent = '카메라 켜짐. 문서를 비추고 [문서 스캔]을 누르세요.';
             setFocusPoint(lastPt.x, lastPt.y);
             setZoom(currentZoom);
           }, 350);
@@ -400,7 +522,7 @@
 
     document.addEventListener('click', function (e) {
       if (frozen) return;
-      if (e.target.closest('header, footer, #modal, .card, .mask-box')) return;
+      if (e.target.closest('header, footer, .modal-backdrop, .card, .mask-box')) return;
       focusRing.style.display = 'block';
       focusRing.style.left = e.clientX + 'px';
       focusRing.style.top = e.clientY + 'px';
@@ -425,7 +547,7 @@
       frozen = false;
       if (v.srcObject) v.play().catch(function () {});
       setTimeout(function () { setFocusPoint(lastPt.x, lastPt.y); setZoom(currentZoom); }, 200);
-      msg.textContent = '이전 캡처 데이터를 비우고 카메라로 돌아왔습니다.';
+      msg.textContent = '다시 찍기 준비 완료.';
     };
 
     function applySharpenFilter(context, w, h) {
@@ -450,6 +572,7 @@
     function redraw() {
       svg.innerHTML = '';
       items.forEach(function (it) {
+        if (!it.el.isConnected) return;
         var r = it.el.getBoundingClientRect();
         var ln = document.createElementNS('http://www.w3.org/2000/svg', 'line');
         ln.setAttribute('x1', r.left + r.width / 2);
@@ -462,6 +585,51 @@
         svg.appendChild(ln);
       });
     }
+
+    // 문장형 규칙 정정 모달 열기
+    var ruleModal = document.getElementById('ruleModal');
+    var rejectPreview = document.getElementById('rejectPreview');
+    var ruleSentenceInp = document.getElementById('ruleSentenceInp');
+
+    function openRuleCorrectionModal(cardEl) {
+      pendingRejectCard = cardEl;
+      var orig = cardEl.dataset.original || '';
+      var sug = cardEl.dataset.suggestion || '';
+      var reason = cardEl.dataset.reason || '';
+      rejectPreview.innerHTML =
+        '<div><strong>잘못 안내된 항목:</strong> ' + orig + ' → ' + sug + '</div>' +
+        (reason ? '<div style="color:#94a3b8; margin-top:2px;">당시 사유: ' + reason + '</div>' : '');
+      ruleSentenceInp.value = '"' + orig + '" 표현은 올바른 문장이므로 수정 대상으로 지적하지 말 것.';
+      ruleModal.style.display = 'flex';
+    }
+
+    document.getElementById('cancelRuleBtn').onclick = function () {
+      pendingRejectCard = null;
+      ruleModal.style.display = 'none';
+    };
+
+    document.getElementById('saveRuleBtn').onclick = function () {
+      var ruleText = ruleSentenceInp.value.trim();
+      if (!ruleText) {
+        msg.textContent = '정정할 규칙 문장을 입력해 주세요.';
+        return;
+      }
+      if (pendingRejectCard) {
+        addCustomRule(ruleText, pendingRejectCard.dataset.original, pendingRejectCard.dataset.suggestion);
+        if (pendingRejectCard.dataset.dotId) {
+          var dotEl = document.getElementById(pendingRejectCard.dataset.dotId);
+          if (dotEl) dotEl.remove();
+        }
+        pendingRejectCard.remove();
+        items = items.filter(function (it) { return it.el !== pendingRejectCard; });
+        redraw();
+        pendingRejectCard = null;
+      } else {
+        addCustomRule(ruleText, '', '');
+      }
+      ruleModal.style.display = 'none';
+      msg.textContent = '문장형 규칙을 저장했습니다. 이후 검수부터 즉시 반영됩니다.';
+    };
 
     document.addEventListener('pointermove', function (e) {
       if (draggingMask) {
@@ -480,55 +648,69 @@
       draggingMask = false;
       if (!dragEl) return;
       dragEl.classList.remove('dragging');
-      if (!moved && dragEl.dataset.suggestion) {
-        copyTextToClipboard(dragEl.dataset.suggestion, dragEl.querySelector('.copy-pill'));
+      var action = suppressedAction;
+      suppressedAction = null;
+
+      if (!moved) {
+        if (action === 'reject') {
+          openRuleCorrectionModal(dragEl);
+        } else if (dragEl.dataset.suggestion) {
+          copyTextToClipboard(dragEl.dataset.suggestion, dragEl.querySelector('.copy-pill'));
+        }
       }
       dragEl = null;
     });
 
-    function sanitizeFindings(list) {
-      if (!Array.isArray(list)) return [];
-      return list.filter(function (f) {
-        var orig = String((f && f.original) || '').trim();
-        var sug = String((f && f.suggestion) || '').trim();
-        if (!orig || !sug) return false;
-        return orig.replace(/\s+/g, '') !== sug.replace(/\s+/g, '');
-      });
-    }
-
     function showCards(list) {
       clearFindingsOnly();
-      var cleanList = sanitizeFindings(list).slice(0, 4);
+      var cleanList = (Array.isArray(list) ? list : []).filter(function (f) {
+        return !isFilteredByCustomRules(f);
+      }).slice(0, 4);
 
       cleanList.forEach(function (f, i) {
         var ax = ((Number(f.x) || 500) / 1000) * window.innerWidth;
         var ay = ((Number(f.y) || 500) / 1000) * window.innerHeight;
         var color = f.type === 'spelling' ? '#f59e0b' : f.type === 'suitability' ? '#38bdf8' : '#10b981';
         var bg = f.type === 'spelling' ? 'rgba(245,158,11,0.22)' : f.type === 'suitability' ? 'rgba(56,189,248,0.22)' : 'rgba(16,185,129,0.22)';
-        var typeLabel = f.type === 'spelling' ? '맞춤법·표기' : f.type === 'suitability' ? '기재 적절성' : '문장 다듬기';
+        var typeLabel = f.type === 'spelling' ? '맞춤법' : f.type === 'suitability' ? '적절성' : '교정';
+        var dotId = 'dot-' + Date.now() + '-' + i;
 
         var dot = document.createElement('div');
+        dot.id = dotId;
         dot.className = 'dot';
         dot.style.left = ax + 'px';
         dot.style.top = ay + 'px';
         dot.style.background = bg;
         boxes.appendChild(dot);
 
+        var original = String(f.original || '').trim();
         var suggestion = String(f.suggestion || '').trim();
+        var reason = String(f.reason || '').trim();
         var el = document.createElement('div');
         el.className = 'card';
         el.style.borderColor = color;
         el.style.left = '16px';
-        el.style.top = (76 + i * 112) + 'px';
+        el.style.top = (76 + i * 114) + 'px';
+        el.dataset.original = original;
         el.dataset.suggestion = suggestion;
+        el.dataset.reason = reason;
+        el.dataset.dotId = dotId;
         el.innerHTML =
-          '<div class="card-top"><span>' + typeLabel + ' · 이동</span><span class="copy-pill">탭하여 복사</span></div>' +
-          '<div class="orig-txt">' + (f.original || '') + '</div>' +
+          '<div class="card-top">' +
+            '<span>' + typeLabel + '</span>' +
+            '<div class="card-actions">' +
+              '<span class="fix-pill" data-role="reject">오류 정정</span>' +
+              '<span class="copy-pill" data-role="copy">복사</span>' +
+            '</div>' +
+          '</div>' +
+          '<div class="orig-txt">' + original + '</div>' +
           '<div class="sug-txt">→ ' + suggestion + '</div>' +
-          (f.reason ? '<div class="why-txt">' + f.reason + '</div>' : '');
+          (reason ? '<div class="why-txt">' + reason + '</div>' : '');
 
         el.addEventListener('pointerdown', function (e) {
           e.stopPropagation();
+          var targetBtn = e.target.closest('[data-role]');
+          suppressedAction = targetBtn ? targetBtn.getAttribute('data-role') : 'copy';
           dragEl = el;
           moved = false;
           downPos.x = e.clientX;
@@ -573,7 +755,6 @@
           applySharpenFilter(ctx, c.width, c.height);
         }
 
-        // 가림막이 켜져 있으면 캡처 이미지에도 동일 위치로 가림 처리
         if (maskBox.style.display === 'flex') {
           var mr = maskBox.getBoundingClientRect();
           var mx = (mr.left / window.innerWidth) * c.width;
@@ -595,6 +776,13 @@
       }
 
       msg.textContent = '맞춤법 및 생기부 문장 적절성 정밀 검사 중...';
+      var customRules = loadCustomRules();
+      var rulePromptBlock = customRules.length
+        ? ('\n[사용자 문장형 정정 지침 - 최우선 준수]\n' +
+           customRules.map(function (r, idx) { return (idx + 1) + '. ' + r.rule; }).join('\n') +
+           '\n위 정정 지침에 위배되는 지적은 절대 출력하지 마세요.\n')
+        : '';
+
       fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(k), { referrerPolicy: 'no-referrer' })
         .then(function (r) { return r.json(); })
         .then(function (d) {
@@ -603,16 +791,10 @@
           if (!pick) throw new Error('모델 없음');
 
           var prompt =
-            '당신은 학교생활기록부 문장 검토 및 한국어 맞춤법 전문가입니다. ' +
-            '이미지 속 문장을 신중하게 검토해 실제로 수정이 필요한 항목만 정확히 추출하세요. ' +
-            '검토 기준: ' +
-            '1) spelling: 한글 맞춤법, 띄어쓰기, 조사·어미 표기, 문장 성분 호응 오류. ' +
-            '2) suitability: 학교생활기록부 문장으로서의 적절성(객관적 사실 기반 여부, 주관적 단정·과장 표현, 사교육·외부 대회·공인어학성적·특정 기관/교재명 등 부적절한 요소, 문맥상 어색한 표현). ' +
-            '3) refine: 의미 전달이 모호하거나 표현이 매끄럽지 않은 구절의 자연스러운 교정안. ' +
-            '주의사항: ' +
-            '- 문장 끝을 특정 어미(~음/ㅁ)나 개조식, 마침표 유무로 임의 통일하는 규칙을 적용하지 마세요. 원문의 문맥과 자연스러움을 우선으로 판단하세요. ' +
-            '- 원문과 수정안이 실질적으로 같은 항목은 절대 넣지 마세요. ' +
-            '- 수정안(suggestion)은 맞춤법과 띄어쓰기가 정확한 문장/어구로 작성하고, reason에는 구체적인 검토 근거를 간결히 적으세요. ' +
+            '당신은 학교생활기록부 문장 검토 및 한국어 맞춤법 전문가입니다.\n' +
+            rulePromptBlock +
+            '이미지 속 문장을 검토하여 실제로 수정이 필요한 항목만 정확히 추출하세요. ' +
+            '원문과 수정안이 실질적으로 같거나 이미 자연스럽고 올바른 문장은 제안하지 마세요. ' +
             '순수 JSON으로만 답하세요: {"findings":[{"type":"spelling|suitability|refine","original":"원문","suggestion":"교정안","reason":"검토 근거","x":500,"y":450}]}';
 
           return fetch('https://generativelanguage.googleapis.com/v1beta/' + pick.name + ':generateContent?key=' + encodeURIComponent(k), {
@@ -630,17 +812,64 @@
           var cl = t.replace(/```json|```/gi, '').trim();
           var obj = JSON.parse(cl.slice(cl.indexOf('{'), cl.lastIndexOf('}') + 1));
           var count = showCards(obj.findings || []);
-          // 분석이 끝나면 전송용 캡처 캔버스 데이터 즉시 비움
           ctx.clearRect(0, 0, c.width, c.height);
           msg.textContent = count > 0
-            ? ('검수 완료 (' + count + '건) — 말풍선을 탭하면 교정안이 복사됩니다.')
-            : '검수 완료: 맞춤법 및 문장 적절성에서 수정할 사항이 보이지 않습니다.';
+            ? ('검수 완료 (' + count + '건) — 복사 또는 [오류 정정]을 누르세요.')
+            : '검수 완료: 수정이 필요한 항목이 없습니다.';
         })
         .catch(function (e) {
           msg.textContent = '오류: ' + (e && e.message ? e.message : '실패');
         });
     };
 
+    // 사용법 및 등록 규칙 관리 모달
+    var helpModal = document.getElementById('helpModal');
+    var learnedCountTxt = document.getElementById('learnedCountTxt');
+    var ruleListContainer = document.getElementById('ruleListContainer');
+
+    function renderRuleList() {
+      var list = loadCustomRules();
+      learnedCountTxt.textContent = '등록된 문장형 정정 규칙: ' + list.length + '건';
+      ruleListContainer.innerHTML = '';
+      if (!list.length) {
+        ruleListContainer.innerHTML = '<div style="color:#64748b; padding:4px 0;">아직 등록된 정정 규칙이 없습니다.</div>';
+        return;
+      }
+      list.forEach(function (item) {
+        var row = document.createElement('div');
+        row.className = 'rule-item';
+        var txt = document.createElement('div');
+        txt.textContent = '• ' + item.rule;
+        var delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'rule-del';
+        delBtn.textContent = '삭제';
+        delBtn.onclick = function () {
+          var next = loadCustomRules().filter(function (x) { return x.id !== item.id; });
+          saveCustomRules(next);
+          renderRuleList();
+          msg.textContent = '선택한 정정 규칙을 삭제했습니다.';
+        };
+        row.appendChild(txt);
+        row.appendChild(delBtn);
+        ruleListContainer.appendChild(row);
+      });
+    }
+
+    document.getElementById('helpBtn').onclick = function () {
+      renderRuleList();
+      helpModal.style.display = 'flex';
+    };
+    document.getElementById('closeHelpBtn').onclick = function () {
+      helpModal.style.display = 'none';
+    };
+    document.getElementById('resetLearnedBtn').onclick = function () {
+      try { localStorage.removeItem('custom_rule_sentences_v1'); } catch (_) {}
+      renderRuleList();
+      msg.textContent = '등록된 모든 정정 규칙을 초기화했습니다.';
+    };
+
+    // API 모달
     var modal = document.getElementById('modal');
     var keyInp = document.getElementById('keyInp');
     var persistChk = document.getElementById('persistKeyChk');
@@ -658,7 +887,7 @@
       keyInp.value = '';
       persistChk.checked = false;
       try { localStorage.removeItem('gemini_api_key'); } catch (_) {}
-      msg.textContent = '세션 및 브라우저에 저장된 API 키를 삭제했습니다.';
+      msg.textContent = 'API 키를 삭제했습니다.';
     };
     document.getElementById('saveBtn').onclick = function () {
       var val = keyInp.value.trim();
