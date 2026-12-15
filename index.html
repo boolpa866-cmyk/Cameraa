@@ -2,10 +2,10 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>생기부 스캐너</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>생기부 문서 스캐너 v20</title>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: sans-serif; }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif; }
     body { background: #0f172a; color: #fff; height: 100vh; overflow: hidden; }
     video, img { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1; }
     img { display: none; z-index: 2; }
@@ -21,13 +21,16 @@
     }
 
     header {
-      position: fixed; top: 0; left: 0; right: 0; z-index: 20;
+      position: fixed; top: 0; left: 0; right: 0; z-index: 30;
       display: flex; justify-content: space-between; align-items: center;
-      padding: 12px; background: rgba(15, 23, 42, 0.92);
+      padding: 12px 14px; background: rgba(15, 23, 42, 0.92);
     }
+    .title-area { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 14px; }
+    .ver { font-size: 10px; color: #38bdf8; background: #1e293b; border: 1px solid #334155; padding: 2px 6px; border-radius: 999px; }
+
     footer {
-      position: fixed; bottom: 0; left: 0; right: 0; z-index: 20;
-      padding: 12px; background: rgba(15, 23, 42, 0.95);
+      position: fixed; bottom: 0; left: 0; right: 0; z-index: 30;
+      padding: 12px 14px 16px; background: rgba(15, 23, 42, 0.95);
       display: flex; flex-direction: column; gap: 8px;
     }
     .row { display: flex; gap: 8px; align-items: center; }
@@ -35,78 +38,48 @@
     #focusSlider { flex: 1; accent-color: #facc15; }
 
     button {
-      background: #2563eb; color: #fff; border: none; border-radius: 8px;
+      background: #2563eb; color: #fff; border: none; border-radius: 9px;
       padding: 12px; font-size: 14px; font-weight: 700; cursor: pointer;
+      touch-action: manipulation;
     }
     button.sub { background: #334155; font-size: 12px; padding: 8px 10px; }
-    #msg { font-size: 12px; color: #e2e8f0; }
+    #msg { font-size: 12px; color: #e2e8f0; line-height: 1.4; word-break: break-word; }
 
-    #layer { position: fixed; inset: 0; z-index: 10; pointer-events: none; }
+    #layer { position: fixed; inset: 0; z-index: 12; pointer-events: none; }
     svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
     .dot {
       position: absolute; width: 22px; height: 22px; border-radius: 50%;
-      transform: translate(-50%, -50%); border: 1.5px solid #fff;
+      transform: translate(-50%, -50%); border: 1.5px solid rgba(255, 255, 255, 0.78);
       background: rgba(239, 68, 68, 0.22); pointer-events: none;
     }
+
     .card {
-      position: absolute; width: 210px; background: rgba(15, 23, 42, 0.95);
-      border: 1.5px solid #ef4444; border-radius: 10px; padding: 8px;
-      font-size: 12px; pointer-events: auto; touch-action: none;
+      position: absolute; width: 224px; background: rgba(15, 23, 42, 0.95);
+      border: 1.5px solid #ef4444; border-radius: 11px; padding: 8px 10px;
+      font-size: 12px; line-height: 1.38; pointer-events: auto; touch-action: none;
+      user-select: none; -webkit-user-select: none; cursor: grab;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55);
     }
+    .card.dragging { cursor: grabbing; z-index: 40; }
+
+    .card-top {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 4px; font-size: 10px; color: #94a3b8;
+    }
+    .copy-pill {
+      background: rgba(56, 189, 248, 0.18); color: #38bdf8;
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      padding: 2px 6px; border-radius: 5px; font-weight: 700; font-size: 10px;
+    }
+    .copy-pill.copied {
+      background: rgba(16, 185, 129, 0.25); color: #10b981;
+      border-color: rgba(16, 185, 129, 0.6);
+    }
+    .orig-txt { text-decoration: line-through; color: #94a3b8; font-size: 11px; }
+    .sug-txt { font-weight: 700; color: #fff; font-size: 12.5px; margin-top: 2px; }
+    .why-txt { color: #94a3b8; font-size: 10.5px; margin-top: 3px; }
+
     #modal {
-      display: none; position: fixed; inset: 0; z-index: 50;
-      background: rgba(0, 0, 0, 0.85); justify-content: center; align-items: center; padding: 16px;
-    }
-    .box { background: #1e293b; padding: 16px; border-radius: 12px; width: 100%; max-width: 360px; }
-    input { width: 100%; padding: 10px; margin: 10px 0; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #fff; }
-  </style>
-</head>
-<body>
-  <video id="v" autoplay playsinline muted></video>
-  <img id="p" alt="캡처" />
-  <div id="focusRing"></div>
-  <canvas id="c" style="display:none;"></canvas>
-
-  <div id="layer">
-    <svg id="s"></svg>
-    <div id="boxes"></div>
-  </div>
-
-  <header>
-    <span>생기부 스캐너</span>
-    <div class="row">
-      <button type="button" class="sub" id="camBtn">카메라 켜기</button>
-      <button type="button" class="sub" id="apiBtn">API 설정</button>
-    </div>
-  </header>
-
-  <footer>
-    <div class="focus-bar">
-      <span id="focusLabel">초점 자동</span>
-      <input type="range" id="focusSlider" min="0" max="100" value="50" />
-      <button type="button" class="sub" id="autoFocusBtn" style="color:#facc15; background:rgba(250,204,21,0.15);">자동초점</button>
-    </div>
-    <div id="msg">15~25cm 거리를 두고 글자를 터치해 초점을 맞춘 뒤 [문서 스캔]을 누르세요.</div>
-    <div class="row">
-      <button type="button" style="flex:1;" id="scanBtn">문서 스캔</button>
-      <button type="button" class="sub" id="retakeBtn">다시 찍기</button>
-    </div>
-  </footer>
-
-  <div id="modal">
-    <div class="box">
-      <div>Gemini API 키</div>
-      <input type="text" id="keyInp" placeholder="AIzaSy..." />
-      <div class="row" style="justify-content:flex-end;">
-        <button type="button" class="sub" id="closeBtn">닫기</button>
-        <button type="button" id="saveBtn">저장</button>
-      </div>
-    </div>
-  </div>
-
-  <script>
-    var v = document.getElementById('v');
-    var p = document.getElementById('p');
-    var c = document.getElementById('c');
-    var ctx = c.getContext('2d');
-    var focus
+      display: none; position: fixed; inset: 0; z-index: 60;
+      background: rgba(0, 0, 0, 0.
