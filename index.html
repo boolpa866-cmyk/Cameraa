@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>생기부 포커스·화살표 교정기</title>
+  <title>생기부 도큐먼트 스캔·화살표 교정기</title>
   <style>
     :root {
       --primary: #2563eb;
@@ -35,6 +35,7 @@
       width: 100vw;
       height: 100vh;
       background: #000;
+      overflow: hidden;
     }
 
     video#camera-feed,
@@ -45,26 +46,65 @@
       height: 100%;
       object-fit: cover;
       display: block;
+      transform-origin: center center;
     }
 
     img#frozen-photo {
       display: none;
       z-index: 5;
+      transform: none !important;
+    }
+
+    /* 스캔 문서 영역 가이드 프레임 */
+    #doc-frame {
+      position: fixed;
+      top: 14%;
+      left: 6%;
+      right: 6%;
+      bottom: 28%;
+      border: 1.5px dashed rgba(56, 189, 248, 0.72);
+      border-radius: 12px;
+      pointer-events: none;
+      z-index: 8;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+    }
+
+    #doc-frame.locked {
+      border-style: solid;
+      border-color: #10b981;
+    }
+
+    .doc-badge {
+      position: absolute;
+      top: -11px;
+      left: 12px;
+      background: rgba(15, 23, 42, 0.9);
+      color: #38bdf8;
+      border: 1px solid rgba(56, 189, 248, 0.5);
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    #doc-frame.locked .doc-badge {
+      color: #10b981;
+      border-color: rgba(16, 185, 129, 0.6);
     }
 
     /* 터치 초점 링 */
     #focus-ring {
       display: none;
       position: fixed;
-      width: 68px;
-      height: 68px;
+      width: 72px;
+      height: 72px;
       border: 2px solid #facc15;
       border-radius: 50%;
       transform: translate(-50%, -50%);
       pointer-events: none;
       z-index: 12;
-      box-shadow: 0 0 12px rgba(250, 204, 21, 0.55);
-      animation: focusPulse 0.6s ease-out forwards;
+      box-shadow: 0 0 14px rgba(250, 204, 21, 0.6);
+      animation: focusPulse 0.65s ease-out forwards;
     }
 
     @keyframes focusPulse {
@@ -191,17 +231,17 @@
       justify-content: space-between;
       align-items: center;
       padding: 14px 16px;
-      background: linear-gradient(to bottom, rgba(0, 0, 0, 0.75), transparent);
+      background: linear-gradient(to bottom, rgba(0, 0, 0, 0.78), transparent);
     }
 
     .app-title {
-      font-size: 15px;
+      font-size: 14.5px;
       font-weight: 700;
       text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
     }
 
     .icon-btn {
-      background: rgba(15, 23, 42, 0.8);
+      background: rgba(15, 23, 42, 0.82);
       border: 1px solid rgba(255, 255, 255, 0.25);
       color: #fff;
       padding: 7px 12px;
@@ -217,23 +257,60 @@
       left: 0;
       right: 0;
       z-index: 30;
-      padding: 16px;
-      background: linear-gradient(to top, rgba(0, 0, 0, 0.9) 55%, transparent);
+      padding: 12px 16px 16px;
+      background: linear-gradient(to top, rgba(0, 0, 0, 0.92) 60%, transparent);
       display: flex;
       flex-direction: column;
+      gap: 9px;
+    }
+
+    /* 확대/축소 바 */
+    .zoom-bar {
+      background: var(--glass);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 10px;
+      padding: 7px 12px;
+      display: flex;
+      align-items: center;
       gap: 10px;
+      font-size: 12px;
+    }
+
+    .zoom-label {
+      color: #e2e8f0;
+      font-weight: 700;
+      min-width: 58px;
+    }
+
+    #zoom-slider {
+      flex: 1;
+      accent-color: #38bdf8;
+      height: 4px;
+      cursor: pointer;
+    }
+
+    .zoom-step-btn {
+      background: rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #fff;
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
     }
 
     .status-box {
       background: var(--glass);
       border: 1px solid rgba(255, 255, 255, 0.16);
       border-radius: 10px;
-      padding: 10px 14px;
+      padding: 9px 14px;
       font-size: 12.5px;
       color: #f1f5f9;
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 3px;
     }
 
     .status-top {
@@ -262,7 +339,7 @@
       background: var(--primary);
       color: #fff;
       border: none;
-      padding: 15px;
+      padding: 14px;
       border-radius: 12px;
       font-size: 15px;
       font-weight: 700;
@@ -280,7 +357,7 @@
       background: rgba(255, 255, 255, 0.16);
       color: #fff;
       border: 1px solid rgba(255, 255, 255, 0.24);
-      padding: 15px 16px;
+      padding: 14px 16px;
       border-radius: 12px;
       font-size: 13px;
       font-weight: 600;
@@ -351,25 +428,34 @@
 
   <div id="camera-container">
     <video id="camera-feed" autoplay playsinline muted></video>
-    <img id="frozen-photo" alt="캡처된 화면" />
+    <img id="frozen-photo" alt="스캔 캡처 화면" />
+    <div id="doc-frame"><span class="doc-badge" id="doc-badge-text">문서 스캔 영역</span></div>
     <div id="focus-ring"></div>
     <canvas id="capture-canvas" style="display:none;"></canvas>
     <div id="ar-overlay"></div>
   </div>
 
   <header>
-    <div class="app-title">생기부 포커스·화살표 교정기</div>
+    <div class="app-title">생기부 도큐먼트 스캐너</div>
     <button class="icon-btn" id="btn-settings">API 설정</button>
   </header>
 
   <footer>
+    <div class="zoom-bar">
+      <span class="zoom-label" id="zoom-display">확대 1.0x</span>
+      <button class="zoom-step-btn" id="zoom-out" aria-label="축소">-</button>
+      <input type="range" id="zoom-slider" min="1" max="3" step="0.1" value="1" />
+      <button class="zoom-step-btn" id="zoom-in" aria-label="확대">+</button>
+    </div>
+
     <div class="status-box">
       <div class="status-top">
-        <span id="status-text">화면을 눌러 초점을 맞춘 뒤 [즉시 스캔]을 누르세요.</span>
+        <span id="status-text">문서를 터치해 초점을 맞추고 [즉시 스캔]을 누르세요.</span>
         <span id="issue-count" style="font-weight:700; color:#38bdf8; flex-shrink:0;">0건</span>
       </div>
       <div id="read-preview"></div>
     </div>
+
     <div class="btn-row">
       <button id="btn-scan">즉시 스캔</button>
       <button id="btn-retake">다시 찍기</button>
@@ -395,10 +481,12 @@
   <script>
     const video = document.getElementById('camera-feed');
     const frozenPhoto = document.getElementById('frozen-photo');
+    const docFrame = document.getElementById('doc-frame');
+    const docBadgeText = document.getElementById('doc-badge-text');
     const focusRing = document.getElementById('focus-ring');
     const cameraContainer = document.getElementById('camera-container');
     const canvas = document.getElementById('capture-canvas');
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
     const arOverlay = document.getElementById('ar-overlay');
     const scanBar = document.getElementById('scan-bar');
     const statusText = document.getElementById('status-text');
@@ -406,12 +494,53 @@
     const issueCount = document.getElementById('issue-count');
     const btnScan = document.getElementById('btn-scan');
     const btnRetake = document.getElementById('btn-retake');
+    const zoomSlider = document.getElementById('zoom-slider');
+    const zoomDisplay = document.getElementById('zoom-display');
+    const zoomOutBtn = document.getElementById('zoom-out');
+    const zoomInBtn = document.getElementById('zoom-in');
 
     let apiKey = (localStorage.getItem('gemini_api_key') || '').trim();
     let detectedModel = (localStorage.getItem('gemini_detected_model') || '').trim();
     let videoTrack = null;
+    let cameraCaps = {};
+    let currentZoom = 1.0;
     let isScanning = false;
     let isFrozen = false;
+    let pinchStartDist = 0;
+    let pinchStartZoom = 1.0;
+
+    async function applyFocusConstraints(nx = 0.5, ny = 0.5, singleShot = false) {
+      if (!videoTrack || typeof videoTrack.applyConstraints !== 'function') return false;
+      const caps = cameraCaps;
+      const advanced = [];
+
+      if (Array.isArray(caps.focusMode)) {
+        if (singleShot && caps.focusMode.includes('single-shot')) {
+          advanced.push({ focusMode: 'single-shot' });
+        } else if (caps.focusMode.includes('continuous')) {
+          advanced.push({ focusMode: 'continuous' });
+        } else if (caps.focusMode.includes('manual')) {
+          advanced.push({ focusMode: 'manual' });
+        }
+      }
+      if (caps.pointsOfInterest) {
+        advanced.push({ pointsOfInterest: [{ x: nx, y: ny }] });
+      }
+      if (Array.isArray(caps.exposureMode) && caps.exposureMode.includes('continuous')) {
+        advanced.push({ exposureMode: 'continuous' });
+      }
+      if (Array.isArray(caps.whiteBalanceMode) && caps.whiteBalanceMode.includes('continuous')) {
+        advanced.push({ whiteBalanceMode: 'continuous' });
+      }
+
+      if (!advanced.length) return false;
+      try {
+        await videoTrack.applyConstraints({ advanced });
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
 
     async function startCamera() {
       try {
@@ -419,19 +548,82 @@
           video: {
             facingMode: { ideal: 'environment' },
             width: { ideal: 1920 },
-            height: { ideal: 1080 }
+            height: { ideal: 1080 },
+            focusMode: { ideal: 'continuous' }
           },
           audio: false
         });
         video.srcObject = stream;
         videoTrack = stream.getVideoTracks()[0] || null;
+        cameraCaps = videoTrack && typeof videoTrack.getCapabilities === 'function'
+          ? videoTrack.getCapabilities()
+          : {};
+
+        if (cameraCaps.zoom) {
+          const minZ = Math.max(1, Number(cameraCaps.zoom.min) || 1);
+          const maxZ = Math.min(4, Number(cameraCaps.zoom.max) || 3);
+          zoomSlider.min = minZ;
+          zoomSlider.max = maxZ;
+          zoomSlider.step = cameraCaps.zoom.step || 0.1;
+          currentZoom = minZ;
+          zoomSlider.value = currentZoom;
+          updateZoomVisual();
+        }
+
         await video.play();
+        await applyFocusConstraints(0.5, 0.5, false);
       } catch (err) {
         statusText.textContent = '카메라 권한을 허용해 주세요. (HTTPS 주소 필요)';
       }
     }
 
-    // 화면 터치 시 초점 링 표시 및 카메라 초점 제어 시도
+    function updateZoomVisual() {
+      zoomDisplay.textContent = `확대 ${Number(currentZoom).toFixed(1)}x`;
+      if (!isFrozen) {
+        // 하드웨어 줌 미지원 기기에서도 프리뷰 확대/축소 시각 반영
+        const hasNativeZoom = Boolean(cameraCaps && cameraCaps.zoom);
+        video.style.transform = hasNativeZoom ? 'none' : `scale(${currentZoom})`;
+      }
+    }
+
+    async function setZoom(value) {
+      const minZ = Number(zoomSlider.min) || 1;
+      const maxZ = Number(zoomSlider.max) || 3;
+      const clamped = Math.min(maxZ, Math.max(minZ, Number(value) || 1));
+      currentZoom = clamped;
+      zoomSlider.value = clamped;
+      updateZoomVisual();
+
+      if (videoTrack && cameraCaps.zoom && typeof videoTrack.applyConstraints === 'function') {
+        try {
+          await videoTrack.applyConstraints({ advanced: [{ zoom: clamped }] });
+        } catch (_) {}
+      }
+    }
+
+    zoomSlider.addEventListener('input', (e) => setZoom(e.target.value));
+    zoomOutBtn.addEventListener('click', () => setZoom(currentZoom - 0.2));
+    zoomInBtn.addEventListener('click', () => setZoom(currentZoom + 0.2));
+
+    // 핀치 제스처 확대/축소
+    cameraContainer.addEventListener('touchstart', (e) => {
+      if (isFrozen || e.touches.length !== 2) return;
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      pinchStartDist = Math.hypot(dx, dy);
+      pinchStartZoom = currentZoom;
+    }, { passive: true });
+
+    cameraContainer.addEventListener('touchmove', (e) => {
+      if (isFrozen || e.touches.length !== 2 || !pinchStartDist) return;
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const dist = Math.hypot(dx, dy);
+      const ratio = dist / pinchStartDist;
+      setZoom(pinchStartZoom * ratio);
+    }, { passive: true });
+
+    // 화면 터치로 문서 초점 잡기
     cameraContainer.addEventListener('click', async (e) => {
       if (isFrozen) return;
       if (e.target.closest('header, footer, #settings-modal, .ar-callout')) return;
@@ -445,35 +637,111 @@
       focusRing.style.top = `${yPx}px`;
       focusRing.style.animation = 'none';
       void focusRing.offsetWidth;
-      focusRing.style.animation = 'focusPulse 0.6s ease-out forwards';
+      focusRing.style.animation = 'focusPulse 0.65s ease-out forwards';
 
-      if (videoTrack && typeof videoTrack.getCapabilities === 'function') {
-        const caps = videoTrack.getCapabilities();
-        const nx = Math.min(1, Math.max(0, xPx / rect.width));
-        const ny = Math.min(1, Math.max(0, yPx / rect.height));
-        const constraints = { advanced: [] };
+      const nx = Math.min(1, Math.max(0, xPx / rect.width));
+      const ny = Math.min(1, Math.max(0, yPx / rect.height));
+      const focused = await applyFocusConstraints(nx, ny, true);
+      statusText.textContent = focused
+        ? '터치 지점 문서 초점을 맞췄습니다. [즉시 스캔]을 누르세요.'
+        : '초점 위치를 지정했습니다. [즉시 스캔]을 누르세요.';
+    });
 
-        if (Array.isArray(caps.focusMode)) {
-          if (caps.focusMode.includes('manual')) {
-            constraints.advanced.push({ focusMode: 'manual' });
-          } else if (caps.focusMode.includes('continuous')) {
-            constraints.advanced.push({ focusMode: 'continuous' });
-          }
-        }
-        if (caps.pointsOfInterest) {
-          constraints.advanced.push({ pointsOfInterest: [{ x: nx, y: ny }] });
-        }
+    // 스캔 카메라 스타일 문서 영역 추출 및 대비 보정 (메모리 Canvas 처리)
+    function detectAndScanDocument() {
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      const maxW = 1280;
+      const scale = vw > maxW ? maxW / vw : 1;
+      const fullW = Math.round(vw * scale);
+      const fullH = Math.round(vh * scale);
 
-        if (constraints.advanced.length > 0 && typeof videoTrack.applyConstraints === 'function') {
-          try {
-            await videoTrack.applyConstraints(constraints);
-            statusText.textContent = '터치한 위치로 초점을 맞췄습니다.';
-          } catch (_) {
-            statusText.textContent = '초점 위치를 지정했습니다. [즉시 스캔]을 누르세요.';
+      canvas.width = fullW;
+      canvas.height = fullH;
+
+      // 디지털 줌 보정 크롭 계산
+      const hasNativeZoom = Boolean(cameraCaps && cameraCaps.zoom);
+      const cropScale = hasNativeZoom ? 1 : 1 / currentZoom;
+      const cropW = Math.round(fullW * cropScale);
+      const cropH = Math.round(fullH * cropScale);
+      const cropX = Math.round((fullW - cropW) / 2);
+      const cropY = Math.round((fullH - cropH) / 2);
+
+      // 스캔 문서처럼 밝기·대비 향상 필터 적용
+      ctx.save();
+      ctx.filter = 'contrast(1.22) brightness(1.06)';
+      ctx.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, fullW, fullH);
+      ctx.restore();
+
+      // 밝은 문서(용지/모니터) 영역 추정
+      const sampleStep = 16;
+      const imgData = ctx.getImageData(0, 0, fullW, fullH).data;
+      let minX = fullW, minY = fullH, maxX = 0, maxY = 0, brightCount = 0;
+
+      for (let y = 0; y < fullH; y += sampleStep) {
+        for (let x = 0; x < fullW; x += sampleStep) {
+          const idx = (y * fullW + x) * 4;
+          const lum = 0.299 * imgData[idx] + 0.587 * imgData[idx + 1] + 0.114 * imgData[idx + 2];
+          if (lum > 145) {
+            brightCount++;
+            if (x < minX) minX = x;
+            if (y < minY) minY = y;
+            if (x > maxX) maxX = x;
+            if (y > maxY) maxY = y;
           }
         }
       }
-    });
+
+      let outW = fullW;
+      let outH = fullH;
+      let docDetected = false;
+
+      if (brightCount > 120 && maxX - minX > fullW * 0.25 && maxY - minY > fullH * 0.2) {
+        const padX = Math.round((maxX - minX) * 0.04);
+        const padY = Math.round((maxY - minY) * 0.04);
+        const sx = Math.max(0, minX - padX);
+        const sy = Math.max(0, minY - padY);
+        const sw = Math.min(fullW - sx, (maxX - minX) + padX * 2);
+        const sh = Math.min(fullH - sy, (maxY - minY) + padY * 2);
+
+        const docCanvas = document.createElement('canvas');
+        docCanvas.width = sw;
+        docCanvas.height = sh;
+        const dCtx = docCanvas.getContext('2d');
+        dCtx.drawImage(canvas, sx, sy, sw, sh, 0, 0, sw, sh);
+
+        canvas.width = sw;
+        canvas.height = sh;
+        ctx.drawImage(docCanvas, 0, 0);
+        outW = sw;
+        outH = sh;
+        docDetected = true;
+      }
+
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+      frozenPhoto.src = dataUrl;
+      frozenPhoto.style.display = 'block';
+      video.style.display = 'none';
+      docFrame.classList.toggle('locked', docDetected);
+      docBadgeText.textContent = docDetected ? '문서 인식 완료 (스캔 보정)' : '전체 화면 스캔';
+      isFrozen = true;
+
+      return { base64: dataUrl.split(',')[1], docDetected, width: outW, height: outH };
+    }
+
+    function returnToLiveCamera() {
+      frozenPhoto.src = '';
+      frozenPhoto.style.display = 'none';
+      video.style.display = 'block';
+      docFrame.classList.remove('locked');
+      docBadgeText.textContent = '문서 스캔 영역';
+      arOverlay.innerHTML = '';
+      issueCount.textContent = '0건';
+      readPreview.style.display = 'none';
+      isFrozen = false;
+      updateZoomVisual();
+      statusText.textContent = '문서를 터치해 초점을 맞추고 [즉시 스캔]을 누르세요.';
+    }
 
     async function resolveWorkingModel(key) {
       const cleanKey = key.trim();
@@ -499,263 +767,4 @@
       ];
 
       for (const pref of preferredOrder) {
-        const found = supported.find((m) => m.name.endsWith(`/${pref}`) || m.name === `models/${pref}`);
-        if (found) return found.name;
-      }
-
-      const anyFlash = supported.find((m) => m.name.toLowerCase().includes('flash'));
-      if (anyFlash) return anyFlash.name;
-      if (supported.length > 0) return supported[0].name;
-
-      throw new Error('이 API 키로 사용할 수 있는 생성 모델이 없습니다.');
-    }
-
-    function parseJsonObject(rawText) {
-      const cleaned = rawText.replace(/```json|```/gi, '').trim();
-      const start = cleaned.indexOf('{');
-      const end = cleaned.lastIndexOf('}');
-      if (start === -1 || end === -1 || end <= start) {
-        throw new Error('응답 형식 해석 실패');
-      }
-      return JSON.parse(cleaned.slice(start, end + 1));
-    }
-
-    function renderCallouts(items) {
-      arOverlay.innerHTML = '';
-      const list = Array.isArray(items) ? items.slice(0, 5) : [];
-      issueCount.textContent = `${list.length}건`;
-
-      list.forEach((item, idx) => {
-        const type = ['rule', 'spelling', 'recommend'].includes(item.type) ? item.type : 'rule';
-        const x = Math.min(82, Math.max(20, Number(item.x) || 35 + (idx % 2) * 30));
-        const y = Math.min(78, Math.max(22, Number(item.y) || 35 + idx * 12));
-
-        const badgeText =
-          type === 'spelling' ? '맞춤법 오류' : type === 'recommend' ? '추천 어휘/문장' : '기재 원칙 위반';
-        const color =
-          type === 'spelling' ? '#f59e0b' : type === 'recommend' ? '#10b981' : '#ef4444';
-
-        const el = document.createElement('div');
-        el.className = `ar-callout ${type}`;
-        el.style.left = `${x}%`;
-        el.style.top = `${y}%`;
-        el.innerHTML = `
-          <div class="ar-card">
-            <span class="ar-badge">${badgeText}</span>
-            <div class="ar-original">${item.original || ''}</div>
-            <div class="ar-suggestion">→ ${item.suggestion || ''}</div>
-            <div class="ar-reason">${item.reason || ''}</div>
-          </div>
-          <div class="ar-arrow-wrapper">
-            <svg width="24" height="26" viewBox="0 0 24 26" fill="none">
-              <path d="M12 0V22M12 22L5 15M12 22L19 15" stroke="${color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-            <div class="ar-target-dot"></div>
-          </div>
-        `;
-        arOverlay.appendChild(el);
-      });
-    }
-
-    // 현재 화면을 메모리(Canvas)에만 캡처해 고정 사진으로 표시 (파일/갤러리 저장 안 함)
-    function captureFrozenFrame() {
-      const maxW = 1280;
-      const scale = video.videoWidth > maxW ? maxW / video.videoWidth : 1;
-      canvas.width = Math.round(video.videoWidth * scale);
-      canvas.height = Math.round(video.videoHeight * scale);
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
-      frozenPhoto.src = dataUrl;
-      frozenPhoto.style.display = 'block';
-      video.style.display = 'none';
-      isFrozen = true;
-
-      return dataUrl.split(',')[1];
-    }
-
-    function returnToLiveCamera() {
-      frozenPhoto.src = '';
-      frozenPhoto.style.display = 'none';
-      video.style.display = 'block';
-      arOverlay.innerHTML = '';
-      issueCount.textContent = '0건';
-      readPreview.style.display = 'none';
-      isFrozen = false;
-      statusText.textContent = '화면을 눌러 초점을 맞춘 뒤 [즉시 스캔]을 누르세요.';
-    }
-
-    async function scanOnce() {
-      if (isScanning) return;
-      apiKey = (localStorage.getItem('gemini_api_key') || apiKey || '').trim();
-      if (!apiKey) {
-        statusText.textContent = '우측 상단 [API 설정]에서 API 키를 먼저 입력하세요.';
-        return;
-      }
-      if (!isFrozen && (!video.videoWidth || !video.videoHeight)) {
-        statusText.textContent = '카메라 영상이 아직 준비되지 않았습니다.';
-        return;
-      }
-
-      isScanning = true;
-      btnScan.disabled = true;
-      btnScan.textContent = '분석 중...';
-      scanBar.style.display = 'block';
-      statusText.textContent = '사진 속 맞춤법 및 생기부 기재 원칙 검사 중...';
-      readPreview.style.display = 'none';
-
-      try {
-        if (!detectedModel) {
-          detectedModel = await resolveWorkingModel(apiKey);
-          localStorage.setItem('gemini_detected_model', detectedModel);
-        }
-
-        const base64Image = isFrozen && frozenPhoto.src
-          ? frozenPhoto.src.split(',')[1]
-          : captureFrozenFrame();
-
-        const prompt = `
-당신은 대한민국 중·고등학교 학교생활기록부(NEIS) 기재 원칙 및 국어 맞춤법 검사관입니다.
-촬영된 화면 이미지 속 문장을 읽고 맞춤법 오류, 띄어쓰기/문맥 오류, 생기부 기재 원칙 위반, 추천 어휘·문장을 찾아 아래 JSON 형식으로만 답하세요. 마크다운이나 설명 글은 쓰지 마세요.
-
-검사 기준:
-1. "spelling": 맞춤법 오탈자, 띄어쓰기 오류, 조사/어미/높임/호응 및 문맥 오류.
-2. "rule": 과거형(~했다, ~였음) 사용, 명사형 종결(~함, ~임, ~기) 미준수, 사교육/교외 수상/공인어학성적/대회명 등 기재 금지 표현.
-3. "recommend": 추상적·과장 표현('완벽한', '뛰어난', '최고의', '성실히' 등)을 구체적 활동과 역량이 드러나는 생기부 표현으로 개선.
-
-JSON 형식:
-{
-  "detected_text": "읽힌 문장 요약 (한 줄)",
-  "findings": [
-    {
-      "type": "spelling | rule | recommend",
-      "original": "원문 구절",
-      "suggestion": "수정 제안 어휘 또는 문장",
-      "reason": "교정 사유 (22자 이내)",
-      "x": 50,
-      "y": 45
-    }
-  ]
-}
-x, y는 사진 화면 내 위치 백분율(22~78 사이 정수)입니다.
-`;
-
-        const url = `https://generativelanguage.googleapis.com/v1beta/${detectedModel}:generateContent?key=${encodeURIComponent(apiKey)}`;
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [
-              {
-                parts: [
-                  { text: prompt },
-                  { inline_data: { mime_type: 'image/jpeg', data: base64Image } }
-                ]
-              }
-            ],
-            generationConfig: { temperature: 0.1 }
-          })
-        });
-
-        const data = await res.json();
-        if (!res.ok) {
-          detectedModel = '';
-          localStorage.removeItem('gemini_detected_model');
-          throw new Error(data?.error?.message || `API 요청 실패 (${res.status})`);
-        }
-
-        const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-        const parsed = parseJsonObject(rawText);
-
-        if (parsed.detected_text) {
-          readPreview.textContent = `인식된 문장: ${parsed.detected_text}`;
-          readPreview.style.display = 'block';
-        }
-
-        renderCallouts(parsed.findings || []);
-
-        if (!parsed.detected_text) {
-          statusText.textContent = '글자를 읽지 못했습니다. [다시 찍기] 후 가까이 비춰주세요.';
-        } else if ((parsed.findings || []).length === 0) {
-          statusText.textContent = '맞춤법 및 기재 원칙 특이사항 없음';
-        } else {
-          statusText.textContent = '사진 위에 수정사항 화살표를 표시했습니다.';
-        }
-      } catch (err) {
-        statusText.textContent = `오류: ${err.message}`;
-      } finally {
-        isScanning = false;
-        btnScan.disabled = false;
-        btnScan.textContent = '즉시 스캔';
-        scanBar.style.display = 'none';
-      }
-    }
-
-    btnScan.addEventListener('click', scanOnce);
-    btnRetake.addEventListener('click', returnToLiveCamera);
-
-    const modal = document.getElementById('settings-modal');
-    const keyInput = document.getElementById('api-key-input');
-    const testResult = document.getElementById('test-result');
-
-    document.getElementById('btn-settings').addEventListener('click', () => {
-      keyInput.value = apiKey;
-      testResult.textContent = '';
-      modal.style.display = 'flex';
-    });
-
-    document.getElementById('btn-close-modal').addEventListener('click', () => {
-      modal.style.display = 'none';
-    });
-
-    document.getElementById('btn-save-key').addEventListener('click', () => {
-      apiKey = keyInput.value.trim();
-      detectedModel = '';
-      localStorage.setItem('gemini_api_key', apiKey);
-      localStorage.removeItem('gemini_detected_model');
-      modal.style.display = 'none';
-      statusText.textContent = 'API 키가 저장되었습니다. 초점을 맞추고 [즉시 스캔]을 누르세요.';
-    });
-
-    document.getElementById('btn-test-key').addEventListener('click', async () => {
-      const candidate = keyInput.value.trim();
-      if (!candidate) {
-        testResult.style.color = '#ef4444';
-        testResult.textContent = 'API 키를 먼저 입력하세요.';
-        return;
-      }
-
-      testResult.style.color = '#38bdf8';
-      testResult.textContent = '사용 가능한 모델 조회 및 연결 확인 중...';
-
-      try {
-        const modelName = await resolveWorkingModel(candidate);
-        const pingUrl = `https://generativelanguage.googleapis.com/v1beta/${modelName}:generateContent?key=${encodeURIComponent(candidate)}`;
-        const pingRes = await fetch(pingUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contents: [{ parts: [{ text: 'OK' }] }] })
-        });
-        const pingJson = await pingRes.json();
-
-        if (!pingRes.ok) {
-          throw new Error(pingJson?.error?.message || `호출 실패 (${pingRes.status})`);
-        }
-
-        detectedModel = modelName;
-        apiKey = candidate;
-        localStorage.setItem('gemini_api_key', apiKey);
-        localStorage.setItem('gemini_detected_model', detectedModel);
-
-        testResult.style.color = '#10b981';
-        testResult.textContent = `연결 성공! (${modelName.replace('models/', '')})`;
-      } catch (err) {
-        testResult.style.color = '#ef4444';
-        testResult.textContent = `연결 실패: ${err.message}`;
-      }
-    });
-
-    startCamera();
-  </script>
-</body>
-</html>
+        const found
