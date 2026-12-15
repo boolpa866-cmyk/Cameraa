@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>생기부 AR 스캐너</title>
+  <title>생기부 포커스·화살표 교정기</title>
   <style>
     :root {
       --primary: #2563eb;
@@ -26,6 +26,7 @@
       overflow: hidden;
       width: 100vw;
       height: 100vh;
+      touch-action: manipulation;
     }
 
     #camera-container {
@@ -36,11 +37,40 @@
       background: #000;
     }
 
-    video#camera-feed {
+    video#camera-feed,
+    img#frozen-photo {
+      position: absolute;
+      inset: 0;
       width: 100%;
       height: 100%;
       object-fit: cover;
       display: block;
+    }
+
+    img#frozen-photo {
+      display: none;
+      z-index: 5;
+    }
+
+    /* 터치 초점 링 */
+    #focus-ring {
+      display: none;
+      position: fixed;
+      width: 68px;
+      height: 68px;
+      border: 2px solid #facc15;
+      border-radius: 50%;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      z-index: 12;
+      box-shadow: 0 0 12px rgba(250, 204, 21, 0.55);
+      animation: focusPulse 0.6s ease-out forwards;
+    }
+
+    @keyframes focusPulse {
+      0% { transform: translate(-50%, -50%) scale(1.35); opacity: 1; }
+      70% { transform: translate(-50%, -50%) scale(0.95); opacity: 1; }
+      100% { transform: translate(-50%, -50%) scale(1); opacity: 0; }
     }
 
     #scan-bar {
@@ -246,7 +276,7 @@
       cursor: not-allowed;
     }
 
-    #btn-clear {
+    #btn-retake {
       background: rgba(255, 255, 255, 0.16);
       color: #fff;
       border: 1px solid rgba(255, 255, 255, 0.24);
@@ -321,33 +351,35 @@
 
   <div id="camera-container">
     <video id="camera-feed" autoplay playsinline muted></video>
+    <img id="frozen-photo" alt="캡처된 화면" />
+    <div id="focus-ring"></div>
     <canvas id="capture-canvas" style="display:none;"></canvas>
     <div id="ar-overlay"></div>
   </div>
 
   <header>
-    <div class="app-title">생기부 AR 스캐너</div>
+    <div class="app-title">생기부 포커스·화살표 교정기</div>
     <button class="icon-btn" id="btn-settings">API 설정</button>
   </header>
 
   <footer>
     <div class="status-box">
       <div class="status-top">
-        <span id="status-text">문장을 비춘 뒤 [즉시 스캔]을 누르세요.</span>
+        <span id="status-text">화면을 눌러 초점을 맞춘 뒤 [즉시 스캔]을 누르세요.</span>
         <span id="issue-count" style="font-weight:700; color:#38bdf8; flex-shrink:0;">0건</span>
       </div>
       <div id="read-preview"></div>
     </div>
     <div class="btn-row">
       <button id="btn-scan">즉시 스캔</button>
-      <button id="btn-clear">지우기</button>
+      <button id="btn-retake">다시 찍기</button>
     </div>
   </footer>
 
   <div id="settings-modal">
     <div class="modal-box">
       <h3>Gemini API 키 설정</h3>
-      <p>Google AI Studio에서 발급한 API 키를 입력하고 [연결 테스트]로 사용 가능한 모델을 자동 확인하세요.</p>
+      <p>Google AI Studio에서 발급받은 API 키를 입력하고 [연결 테스트]로 사용 가능한 모델을 확인하세요.</p>
       <input type="text" id="api-key-input" placeholder="AIzaSy... 키 입력" autocomplete="off" />
       <div id="test-result"></div>
       <div class="modal-actions">
@@ -362,6 +394,9 @@
 
   <script>
     const video = document.getElementById('camera-feed');
+    const frozenPhoto = document.getElementById('frozen-photo');
+    const focusRing = document.getElementById('focus-ring');
+    const cameraContainer = document.getElementById('camera-container');
     const canvas = document.getElementById('capture-canvas');
     const ctx = canvas.getContext('2d');
     const arOverlay = document.getElementById('ar-overlay');
@@ -370,30 +405,76 @@
     const readPreview = document.getElementById('read-preview');
     const issueCount = document.getElementById('issue-count');
     const btnScan = document.getElementById('btn-scan');
-    const btnClear = document.getElementById('btn-clear');
+    const btnRetake = document.getElementById('btn-retake');
 
     let apiKey = (localStorage.getItem('gemini_api_key') || '').trim();
     let detectedModel = (localStorage.getItem('gemini_detected_model') || '').trim();
+    let videoTrack = null;
     let isScanning = false;
+    let isFrozen = false;
 
     async function startCamera() {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: { ideal: 'environment' },
-            width: { ideal: 1280 },
-            height: { ideal: 720 }
+            width: { ideal: 1920 },
+            height: { ideal: 1080 }
           },
           audio: false
         });
         video.srcObject = stream;
+        videoTrack = stream.getVideoTracks()[0] || null;
         await video.play();
       } catch (err) {
         statusText.textContent = '카메라 권한을 허용해 주세요. (HTTPS 주소 필요)';
       }
     }
 
-    // 계정의 API 키로 실제 호출 가능한 Gemini 모델명을 동적으로 탐색
+    // 화면 터치 시 초점 링 표시 및 카메라 초점 제어 시도
+    cameraContainer.addEventListener('click', async (e) => {
+      if (isFrozen) return;
+      if (e.target.closest('header, footer, #settings-modal, .ar-callout')) return;
+
+      const rect = cameraContainer.getBoundingClientRect();
+      const xPx = e.clientX - rect.left;
+      const yPx = e.clientY - rect.top;
+
+      focusRing.style.display = 'block';
+      focusRing.style.left = `${xPx}px`;
+      focusRing.style.top = `${yPx}px`;
+      focusRing.style.animation = 'none';
+      void focusRing.offsetWidth;
+      focusRing.style.animation = 'focusPulse 0.6s ease-out forwards';
+
+      if (videoTrack && typeof videoTrack.getCapabilities === 'function') {
+        const caps = videoTrack.getCapabilities();
+        const nx = Math.min(1, Math.max(0, xPx / rect.width));
+        const ny = Math.min(1, Math.max(0, yPx / rect.height));
+        const constraints = { advanced: [] };
+
+        if (Array.isArray(caps.focusMode)) {
+          if (caps.focusMode.includes('manual')) {
+            constraints.advanced.push({ focusMode: 'manual' });
+          } else if (caps.focusMode.includes('continuous')) {
+            constraints.advanced.push({ focusMode: 'continuous' });
+          }
+        }
+        if (caps.pointsOfInterest) {
+          constraints.advanced.push({ pointsOfInterest: [{ x: nx, y: ny }] });
+        }
+
+        if (constraints.advanced.length > 0 && typeof videoTrack.applyConstraints === 'function') {
+          try {
+            await videoTrack.applyConstraints(constraints);
+            statusText.textContent = '터치한 위치로 초점을 맞췄습니다.';
+          } catch (_) {
+            statusText.textContent = '초점 위치를 지정했습니다. [즉시 스캔]을 누르세요.';
+          }
+        }
+      }
+    });
+
     async function resolveWorkingModel(key) {
       const cleanKey = key.trim();
       const listUrl = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(cleanKey)}`;
@@ -409,7 +490,6 @@
         (m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent')
       );
 
-      // 우선순위: flash-lite -> flash -> pro 순으로 탐색
       const preferredOrder = [
         'gemini-3.5-flash-lite',
         'gemini-2.5-flash-lite',
@@ -420,12 +500,11 @@
 
       for (const pref of preferredOrder) {
         const found = supported.find((m) => m.name.endsWith(`/${pref}`) || m.name === `models/${pref}`);
-        if (found) return found.name; // 예: "models/..."
+        if (found) return found.name;
       }
 
       const anyFlash = supported.find((m) => m.name.toLowerCase().includes('flash'));
       if (anyFlash) return anyFlash.name;
-
       if (supported.length > 0) return supported[0].name;
 
       throw new Error('이 API 키로 사용할 수 있는 생성 모델이 없습니다.');
@@ -478,6 +557,34 @@
       });
     }
 
+    // 현재 화면을 메모리(Canvas)에만 캡처해 고정 사진으로 표시 (파일/갤러리 저장 안 함)
+    function captureFrozenFrame() {
+      const maxW = 1280;
+      const scale = video.videoWidth > maxW ? maxW / video.videoWidth : 1;
+      canvas.width = Math.round(video.videoWidth * scale);
+      canvas.height = Math.round(video.videoHeight * scale);
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+      frozenPhoto.src = dataUrl;
+      frozenPhoto.style.display = 'block';
+      video.style.display = 'none';
+      isFrozen = true;
+
+      return dataUrl.split(',')[1];
+    }
+
+    function returnToLiveCamera() {
+      frozenPhoto.src = '';
+      frozenPhoto.style.display = 'none';
+      video.style.display = 'block';
+      arOverlay.innerHTML = '';
+      issueCount.textContent = '0건';
+      readPreview.style.display = 'none';
+      isFrozen = false;
+      statusText.textContent = '화면을 눌러 초점을 맞춘 뒤 [즉시 스캔]을 누르세요.';
+    }
+
     async function scanOnce() {
       if (isScanning) return;
       apiKey = (localStorage.getItem('gemini_api_key') || apiKey || '').trim();
@@ -485,7 +592,7 @@
         statusText.textContent = '우측 상단 [API 설정]에서 API 키를 먼저 입력하세요.';
         return;
       }
-      if (!video.videoWidth || !video.videoHeight) {
+      if (!isFrozen && (!video.videoWidth || !video.videoHeight)) {
         statusText.textContent = '카메라 영상이 아직 준비되지 않았습니다.';
         return;
       }
@@ -494,7 +601,7 @@
       btnScan.disabled = true;
       btnScan.textContent = '분석 중...';
       scanBar.style.display = 'block';
-      statusText.textContent = '맞춤법·문맥 및 생기부 기재 원칙 검사 중...';
+      statusText.textContent = '사진 속 맞춤법 및 생기부 기재 원칙 검사 중...';
       readPreview.style.display = 'none';
 
       try {
@@ -503,16 +610,13 @@
           localStorage.setItem('gemini_detected_model', detectedModel);
         }
 
-        const maxW = 1024;
-        const scale = video.videoWidth > maxW ? maxW / video.videoWidth : 1;
-        canvas.width = Math.round(video.videoWidth * scale);
-        canvas.height = Math.round(video.videoHeight * scale);
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        const base64Image = canvas.toDataURL('image/jpeg', 0.8).split(',')[1];
+        const base64Image = isFrozen && frozenPhoto.src
+          ? frozenPhoto.src.split(',')[1]
+          : captureFrozenFrame();
 
         const prompt = `
 당신은 대한민국 중·고등학교 학교생활기록부(NEIS) 기재 원칙 및 국어 맞춤법 검사관입니다.
-카메라 이미지 속 문장을 읽고 맞춤법 오류, 띄어쓰기/문맥 오류, 생기부 기재 원칙 위반, 추천 어휘·문장을 찾아 아래 JSON 형식으로만 답하세요. 마크다운이나 설명 글은 쓰지 마세요.
+촬영된 화면 이미지 속 문장을 읽고 맞춤법 오류, 띄어쓰기/문맥 오류, 생기부 기재 원칙 위반, 추천 어휘·문장을 찾아 아래 JSON 형식으로만 답하세요. 마크다운이나 설명 글은 쓰지 마세요.
 
 검사 기준:
 1. "spelling": 맞춤법 오탈자, 띄어쓰기 오류, 조사/어미/높임/호응 및 문맥 오류.
@@ -533,7 +637,7 @@ JSON 형식:
     }
   ]
 }
-x, y는 화면 내 위치 백분율(22~78 사이 정수)입니다.
+x, y는 사진 화면 내 위치 백분율(22~78 사이 정수)입니다.
 `;
 
         const url = `https://generativelanguage.googleapis.com/v1beta/${detectedModel}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -555,7 +659,6 @@ x, y는 화면 내 위치 백분율(22~78 사이 정수)입니다.
 
         const data = await res.json();
         if (!res.ok) {
-          // 캐시된 모델이 만료/변경되었을 경우 재탐색 후 1회 재시도
           detectedModel = '';
           localStorage.removeItem('gemini_detected_model');
           throw new Error(data?.error?.message || `API 요청 실패 (${res.status})`);
@@ -572,11 +675,11 @@ x, y는 화면 내 위치 백분율(22~78 사이 정수)입니다.
         renderCallouts(parsed.findings || []);
 
         if (!parsed.detected_text) {
-          statusText.textContent = '글자를 읽지 못했습니다. 문장에 가까이 대고 다시 누르세요.';
+          statusText.textContent = '글자를 읽지 못했습니다. [다시 찍기] 후 가까이 비춰주세요.';
         } else if ((parsed.findings || []).length === 0) {
           statusText.textContent = '맞춤법 및 기재 원칙 특이사항 없음';
         } else {
-          statusText.textContent = '교정 포인트를 화살표로 표시했습니다.';
+          statusText.textContent = '사진 위에 수정사항 화살표를 표시했습니다.';
         }
       } catch (err) {
         statusText.textContent = `오류: ${err.message}`;
@@ -589,13 +692,7 @@ x, y는 화면 내 위치 백분율(22~78 사이 정수)입니다.
     }
 
     btnScan.addEventListener('click', scanOnce);
-
-    btnClear.addEventListener('click', () => {
-      arOverlay.innerHTML = '';
-      issueCount.textContent = '0건';
-      readPreview.style.display = 'none';
-      statusText.textContent = '문장을 비춘 뒤 [즉시 스캔]을 누르세요.';
-    });
+    btnRetake.addEventListener('click', returnToLiveCamera);
 
     const modal = document.getElementById('settings-modal');
     const keyInput = document.getElementById('api-key-input');
@@ -617,7 +714,7 @@ x, y는 화면 내 위치 백분율(22~78 사이 정수)입니다.
       localStorage.setItem('gemini_api_key', apiKey);
       localStorage.removeItem('gemini_detected_model');
       modal.style.display = 'none';
-      statusText.textContent = 'API 키가 저장되었습니다. [즉시 스캔]을 누르세요.';
+      statusText.textContent = 'API 키가 저장되었습니다. 초점을 맞추고 [즉시 스캔]을 누르세요.';
     });
 
     document.getElementById('btn-test-key').addEventListener('click', async () => {
