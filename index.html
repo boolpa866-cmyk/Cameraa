@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="referrer" content="no-referrer" />
-  <title>생기부 문서 스캐너 v38</title>
+  <title>생기부 문서 스캐너 v39</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif; }
     body { background: #0f172a; color: #fff; height: 100vh; overflow: hidden; }
@@ -29,7 +29,7 @@
 
     #ocrDrawer {
       display: none; position: fixed; top: 54px; right: 10px; z-index: 55;
-      width: min(340px, calc(100vw - 20px)); max-height: 240px;
+      width: min(350px, calc(100vw - 20px)); max-height: 250px;
       background: rgba(15, 23, 42, 0.97); border: 1px solid #38bdf8;
       border-radius: 10px; padding: 10px; overflow-y: auto; font-size: 11.5px;
       box-shadow: 0 10px 24px rgba(0, 0, 0, 0.65);
@@ -83,7 +83,7 @@
       pointer-events: none;
     }
     .card {
-      position: fixed; width: 250px; background: rgba(15, 23, 42, 0.97);
+      position: fixed; width: 256px; background: rgba(15, 23, 42, 0.97);
       border: 1.5px solid #38bdf8; border-radius: 10px; padding: 8px 10px;
       font-size: 12px; line-height: 1.38; pointer-events: auto;
       touch-action: none; -ms-touch-action: none;
@@ -129,7 +129,7 @@
   </div>
 
   <header>
-    <div class="title-area"><span>생기부 스캐너</span><span class="ver">v38</span></div>
+    <div class="title-area"><span>생기부 스캐너</span><span class="ver">v39</span></div>
     <div class="row">
       <button type="button" class="sub" id="ocrBtn">텍스트</button>
       <button type="button" class="sub" id="helpBtn">사용법</button>
@@ -151,7 +151,7 @@
       <input type="range" id="focusSlider" min="0" max="100" value="50" />
       <button type="button" class="sub" id="refocusBtn">초점 재맞춤</button>
     </div>
-    <div id="msg">v38 원본비율·마침표 정밀검출 모드. 3~5줄만 가로로 꽉 차게 찍으세요.</div>
+    <div id="msg">v39 전문가 검수 모드. 기재요령·객관성·맞춤법·공백을 균형 검수합니다.</div>
     <div class="row">
       <button type="button" style="flex:1;" id="scanBtn">문서 스캔</button>
       <button type="button" class="sub" id="retakeBtn">다시 찍기</button>
@@ -209,29 +209,19 @@
       var maskBox = document.getElementById('mask1');
       var scanBtn = document.getElementById('scanBtn');
 
-      var stream = null;
-      var track = null;
-      var caps = {};
+      var stream = null, track = null, caps = {};
       var lastFocusPt = { x: 0.5, y: 0.5 };
-      var manualFocusPct = null;
-      var currentZoom = 1.0;
-      var hiContrastMode = false;
-      var frozen = false;
-      var cachedModelName = '';
-      var isScanning = false;
-      var lastExtractedText = '';
-      var items = [];
+      var manualFocusPct = null, currentZoom = 1.0, hiContrastMode = false, frozen = false;
+      var cachedModelName = '', isScanning = false, lastExtractedText = '', items = [];
 
       function stopStreamOnly(s) {
         if (!s) return;
         s.getTracks().forEach(function (t) { try { t.stop(); } catch (_) {} });
       }
-
       function getKey() {
-        try { return (sessionStorage.getItem('gemini_key_v38') || localStorage.getItem('gemini_api_key') || '').trim(); }
+        try { return (sessionStorage.getItem('gemini_key_v39') || localStorage.getItem('gemini_api_key') || '').trim(); }
         catch (_) { return ''; }
       }
-
       function loadCustomRules() {
         try {
           var raw = localStorage.getItem('custom_rule_sentences_v1');
@@ -239,54 +229,48 @@
           return Array.isArray(arr) ? arr : [];
         } catch (_) { return []; }
       }
-
+      function normText(s) {
+        return String(s || '').replace(/\s+/g, ' ').trim();
+      }
       function parseJsonLoose(raw) {
         var cleaned = String(raw || '').replace(/```json|```/gi, '').trim();
-        var start = cleaned.indexOf('{');
-        var end = cleaned.lastIndexOf('}');
+        var start = cleaned.indexOf('{'), end = cleaned.lastIndexOf('}');
         if (start !== -1 && end !== -1 && end > start) cleaned = cleaned.slice(start, end + 1);
         return JSON.parse(cleaned);
       }
 
       function showFocusRing(x, y) {
         focusRing.style.display = 'block';
-        focusRing.style.left = x + 'px';
-        focusRing.style.top = y + 'px';
-        focusRing.style.animation = 'none';
-        void focusRing.offsetWidth;
+        focusRing.style.left = x + 'px'; focusRing.style.top = y + 'px';
+        focusRing.style.animation = 'none'; void focusRing.offsetWidth;
         focusRing.style.animation = 'focusPulse 0.65s ease-out forwards';
       }
 
       function applyFocus(nx, ny, modeOverride) {
         lastFocusPt = { x: Math.min(1, Math.max(0, nx)), y: Math.min(1, Math.max(0, ny)) };
         if (!track || typeof track.applyConstraints !== 'function') return Promise.resolve();
-        var adv = [];
-        var modes = Array.isArray(caps.focusMode) ? caps.focusMode : [];
-        if (modeOverride && modes.indexOf(modeOverride) !== -1) {
-          adv.push({ focusMode: modeOverride });
-        } else if (manualFocusPct === null) {
+        var adv = [], modes = Array.isArray(caps.focusMode) ? caps.focusMode : [];
+        if (modeOverride && modes.indexOf(modeOverride) !== -1) adv.push({ focusMode: modeOverride });
+        else if (manualFocusPct === null) {
           if (modes.indexOf('continuous') !== -1) adv.push({ focusMode: 'continuous' });
           else if (modes.indexOf('single-shot') !== -1) adv.push({ focusMode: 'single-shot' });
         }
         if (caps.pointsOfInterest) adv.push({ pointsOfInterest: [{ x: lastFocusPt.x, y: lastFocusPt.y }] });
         if (manualFocusPct !== null && caps.focusDistance) {
-          var minD = Number(caps.focusDistance.min);
-          var maxD = Number(caps.focusDistance.max);
+          var minD = Number(caps.focusDistance.min), maxD = Number(caps.focusDistance.max);
           if (Number.isFinite(minD) && Number.isFinite(maxD) && maxD > minD) {
             adv.push({ focusDistance: minD + ((maxD - minD) * manualFocusPct) / 100 });
           }
         }
-        if (!adv.length) return Promise.resolve();
-        return track.applyConstraints({ advanced: adv }).catch(function () {});
+        return adv.length ? track.applyConstraints({ advanced: adv }).catch(function () {}) : Promise.resolve();
       }
 
       function waitForFocusAndFrame() {
         showFocusRing(window.innerWidth * lastFocusPt.x, window.innerHeight * lastFocusPt.y);
-        var focusPromise = manualFocusPct === null
+        var fp = manualFocusPct === null
           ? applyFocus(lastFocusPt.x, lastFocusPt.y, 'single-shot')
           : applyFocus(lastFocusPt.x, lastFocusPt.y, 'manual');
-
-        return focusPromise.then(function () {
+        return fp.then(function () {
           return new Promise(function (resolve) {
             var done = false;
             function finish() { if (!done) { done = true; resolve(); } }
@@ -303,11 +287,9 @@
         zoomLabel.textContent = '확대 ' + currentZoom.toFixed(1) + 'x';
         var hwApplied = false;
         if (track && caps.zoom && typeof track.applyConstraints === 'function') {
-          var minZ = Number(caps.zoom.min) || 1;
-          var maxZ = Number(caps.zoom.max) || 1;
+          var minZ = Number(caps.zoom.min) || 1, maxZ = Number(caps.zoom.max) || 1;
           if (maxZ > minZ) {
-            var target = Math.min(maxZ, Math.max(minZ, currentZoom));
-            track.applyConstraints({ advanced: [{ zoom: target }] }).catch(function () {});
+            track.applyConstraints({ advanced: [{ zoom: Math.min(maxZ, Math.max(minZ, currentZoom)) }] }).catch(function () {});
             hwApplied = true;
           }
         }
@@ -323,12 +305,9 @@
         items.forEach(function (it) {
           var r = it.el.getBoundingClientRect();
           var line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-          line.setAttribute('x1', r.left + r.width / 2);
-          line.setAttribute('y1', r.top + r.height / 2);
-          line.setAttribute('x2', it.dotX);
-          line.setAttribute('y2', it.dotY);
-          line.setAttribute('stroke', it.color);
-          line.setAttribute('stroke-width', '2');
+          line.setAttribute('x1', r.left + r.width / 2); line.setAttribute('y1', r.top + r.height / 2);
+          line.setAttribute('x2', it.dotX); line.setAttribute('y2', it.dotY);
+          line.setAttribute('stroke', it.color); line.setAttribute('stroke-width', '2');
           line.setAttribute('stroke-dasharray', '4 3');
           svg.appendChild(line);
         });
@@ -348,10 +327,8 @@
         card.addEventListener('pointermove', function (e) {
           if (!dragging) return;
           if (Math.hypot(e.clientX - startX, e.clientY - startY) > 6) moved = true;
-          var maxX = window.innerWidth - card.offsetWidth - 8;
-          var maxY = window.innerHeight - card.offsetHeight - 165;
-          card.style.left = Math.max(8, Math.min(maxX, e.clientX - offsetX)) + 'px';
-          card.style.top = Math.max(58, Math.min(maxY, e.clientY - offsetY)) + 'px';
+          card.style.left = Math.max(8, Math.min(window.innerWidth - card.offsetWidth - 8, e.clientX - offsetX)) + 'px';
+          card.style.top = Math.max(58, Math.min(window.innerHeight - card.offsetHeight - 165, e.clientY - offsetY)) + 'px';
           redrawLines();
         });
         function endDrag(e) {
@@ -363,44 +340,86 @@
             msg.textContent = '복사됨: ' + suggestion;
           }
         }
-        card.addEventListener('pointerup', endDrag);
-        card.addEventListener('pointercancel', endDrag);
+        card.addEventListener('pointerup', endDrag); card.addEventListener('pointercancel', endDrag);
       }
 
       function classifyBadge(type) {
-        if (type === 'missing_period') return { text: '마침표 누락', color: '#eab308', bg: 'rgba(234,179,8,0.22)' };
-        if (type === 'bad_sentence') return { text: '문장 오류', color: '#ef4444', bg: 'rgba(239,68,68,0.22)' };
-        if (type === 'double_space') return { text: '두 칸 뜀', color: '#f97316', bg: 'rgba(249,115,22,0.22)' };
-        return { text: '오탈자·표기', color: '#38bdf8', bg: 'rgba(56,189,248,0.22)' };
+        var map = {
+          restricted_term: { text: '기재제한', color: '#f43f5e', bg: 'rgba(244,63,94,0.22)' },
+          subjectivity: { text: '객관성·과장', color: '#c084fc', bg: 'rgba(192,132,252,0.22)' },
+          tense_consistency: { text: '시제·서술', color: '#60a5fa', bg: 'rgba(96,165,250,0.22)' },
+          context_error: { text: '문맥·중복', color: '#38bdf8', bg: 'rgba(56,189,248,0.22)' },
+          missing_period: { text: '마침표 누락', color: '#eab308', bg: 'rgba(234,179,8,0.22)' },
+          double_space: { text: '두 칸 뜀', color: '#f97316', bg: 'rgba(249,115,22,0.22)' },
+          punctuation: { text: '구두점', color: '#facc15', bg: 'rgba(250,204,21,0.22)' },
+          typo: { text: '오탈자', color: '#ef4444', bg: 'rgba(239,68,68,0.22)' }
+        };
+        return map[type] || { text: '맞춤법·교정', color: '#34d399', bg: 'rgba(52,211,153,0.22)' };
       }
 
+      // 1차 로컬 검사: 이중 공백·구두점 중복/공백·명백한 마침표 누락
       function inspectTextLocally(lines) {
         var findings = [], seen = {};
         function push(type, orig, sug, reason, y) {
-          var key = type + '|' + orig + '|' + sug;
+          var key = type + '|' + normText(orig) + '|' + normText(sug);
           if (seen[key]) return;
           seen[key] = true;
           findings.push({ type: type, original: orig, suggestion: sug, reason: reason, start_x: 160, start_y: y });
         }
         (Array.isArray(lines) ? lines : []).forEach(function (raw, idx) {
-          var line = String(raw || '');
-          var trimmed = line.trim();
+          var line = String(raw || ''), trimmed = line.trim();
           if (!trimmed) return;
           var y = Math.min(820, Math.max(180, Math.round(((idx + 0.5) / Math.max(1, lines.length)) * 620) + 180));
-          var sp = line.match(/[^\s]{0,8}[ ]{2,}[^\s]{0,8}/);
-          if (sp) push('double_space', sp[0], sp[0].replace(/[ ]{2,}/g, ' '), '두 칸 이상 띄어쓰기', y);
-          var pd = line.match(/[^\s]{0,8}(?:\s+\.+|\.{2,})[^\s]{0,6}/);
+          var sp = line.match(/[^\s]{0,10}[ ]{2,}[^\s]{0,10}/);
+          if (sp) push('double_space', sp[0], sp[0].replace(/[ ]{2,}/g, ' '), '두 칸 이상 띄어쓰기 수정', y);
+          var pd = line.match(/[^\s]{0,10}(?:\s+\.+|\.{2,})[^\s]{0,8}/);
           if (pd) push('punctuation', pd[0], pd[0].replace(/\s+\./g, '.').replace(/\.{2,}/g, '.'), '마침표 공백·중복 오류', y);
-          if (trimmed.length >= 10 && /[가-힣A-Za-z0-9]$/.test(trimmed) && !/^(표|그림|참고|주의)\s*\d*/.test(trimmed)) {
-            push('missing_period', trimmed, trimmed + '.', '문장 끝 마침표 누락 의심', y);
+          if (trimmed.length >= 16 && /[가-힣A-Za-z0-9]$/.test(trimmed) && !/^(표|그림|참고|주의)\s*\d*/.test(trimmed)) {
+            push('missing_period', trimmed, trimmed + '.', '문장 끝 마침표 누락 확인', y);
           }
         });
         return findings;
       }
 
+      // 무의미한 동일 수정안 제거 + 규정·문맥 항목을 우선 섞어 최대 10건 반환
+      function mergeExpertFindings(localList, aiList) {
+        var rules = loadCustomRules();
+        function isMeaningful(f) {
+          if (!f) return false;
+          var o = normText(f.original), s = normText(f.suggestion);
+          if (!o || !s) return false;
+          var oNoDot = o.replace(/[.]+$/g, ''), sNoDot = s.replace(/[.]+$/g, '');
+          if (f.type !== 'missing_period' && f.type !== 'punctuation' && oNoDot === sNoDot) return false;
+          if (o === s) return false;
+          return !rules.some(function (r) {
+            return r.orig && r.orig === o.replace(/\s+/g, '').toLowerCase() && (!r.sug || r.sug === s.replace(/\s+/g, '').toLowerCase());
+          });
+        }
+
+        var aiClean = (Array.isArray(aiList) ? aiList : []).filter(isMeaningful);
+        var localClean = (Array.isArray(localList) ? localList : []).filter(isMeaningful);
+
+        var merged = [], seen = {};
+        function addList(arr, limit) {
+          var added = 0;
+          for (var i = 0; i < arr.length && added < limit && merged.length < 10; i++) {
+            var item = arr[i];
+            var key = (item.type || '') + '|' + normText(item.original).toLowerCase();
+            if (seen[key]) continue;
+            seen[key] = true;
+            merged.push(item);
+            added++;
+          }
+        }
+        addList(aiClean, 7);
+        addList(localClean, 4);
+        addList(aiClean, 10);
+        return merged;
+      }
+
       function renderFindings(list) {
         boxes.innerHTML = ''; svg.innerHTML = ''; items = [];
-        (Array.isArray(list) ? list : []).slice(0, 8).forEach(function (f, i) {
+        (Array.isArray(list) ? list : []).forEach(function (f, i) {
           var sx = Number(f.start_x), sy = Number(f.start_y);
           var dotX = ((Number.isFinite(sx) ? sx : 220) / 1000) * window.innerWidth;
           var dotY = ((Number.isFinite(sy) ? sy : 400) / 1000) * window.innerHeight;
@@ -412,16 +431,16 @@
           boxes.appendChild(dot);
 
           var suggestion = String(f.suggestion || '').trim();
-          var reason = String(f.reason || '판별 근거 없음').trim();
+          var reason = String(f.reason || '생기부 기재 기준 검토 필요').trim();
           var card = document.createElement('div');
           card.className = 'card';
           card.style.borderColor = badge.color;
-          card.style.left = '14px'; card.style.top = (72 + i * 116) + 'px';
+          card.style.left = '14px'; card.style.top = (72 + (i % 5) * 116) + 'px';
           card.innerHTML =
             '<div class="card-top"><span class="badge" style="color:' + badge.color + ';background:' + badge.bg + ';">' + badge.text + '</span><span class="copy-pill">탭 복사</span></div>' +
             '<div class="orig-txt">' + (f.original || '') + '</div>' +
             '<div class="sug-txt">→ ' + suggestion + '</div>' +
-            '<div class="reason-txt">판별: ' + reason + '</div>';
+            '<div class="reason-txt">기준: ' + reason + '</div>';
 
           attachCardDrag(card, suggestion);
           boxes.appendChild(card);
@@ -468,7 +487,7 @@
       document.getElementById('closeBtn').onclick = function () { document.getElementById('modal').style.display = 'none'; };
       document.getElementById('saveBtn').onclick = function () {
         var val = document.getElementById('keyInp').value.trim();
-        try { sessionStorage.setItem('gemini_key_v38', val); localStorage.setItem('gemini_api_key', val); } catch (_) {}
+        try { sessionStorage.setItem('gemini_key_v39', val); localStorage.setItem('gemini_api_key', val); } catch (_) {}
         cachedModelName = ''; document.getElementById('modal').style.display = 'none';
         msg.textContent = 'API 키 저장됨';
       };
@@ -549,7 +568,7 @@
                   ctx.fillRect((mr.left / window.innerWidth) * c.width, (mr.top / window.innerHeight) * c.height, (mr.width / window.innerWidth) * c.width, (mr.height / window.innerHeight) * c.height);
                 }
                 ctx.restore();
-                var url = c.toDataURL('image/jpeg', 0.97);
+                var url = c.toDataURL('image/jpeg', 0.96);
                 p.src = url; p.style.display = 'block'; v.style.display = 'none'; frozen = true;
                 return url.split(',')[1];
               });
@@ -564,7 +583,10 @@
                 .then(function (r) { return r.json(); })
                 .then(function (d) {
                   var ms = (d.models || []).filter(function (m) { return m.supportedGenerationMethods && m.supportedGenerationMethods.indexOf('generateContent') !== -1; });
-                  var pick = ms.find(function (m) { return m.name.indexOf('2.5-flash') !== -1 || m.name.indexOf('flash') !== -1; }) || ms[0];
+                  var pick =
+                    ms.find(function (m) { return m.name.indexOf('2.5-flash') !== -1 && m.name.indexOf('lite') === -1; }) ||
+                    ms.find(function (m) { return m.name.indexOf('flash') !== -1; }) ||
+                    ms[0];
                   if (!pick) throw new Error('모델 없음');
                   cachedModelName = pick.name; return cachedModelName;
                 });
@@ -587,30 +609,43 @@
             ocrTextView.textContent = lastExtractedText || '(인식된 텍스트 없음)';
             if (!lastExtractedText.trim()) return [];
 
-            msg.textContent = '2/2 마침표·문장 검토 중...';
+            msg.textContent = '2/2 생기부 전문가 정밀 검수 중...';
             var customRules = loadCustomRules();
-            var ruleBlock = customRules.length ? ('[최우선 정정 지침]\n' + customRules.map(function (r, idx) { return (idx + 1) + '. ' + r.rule; }).join('\n') + '\n') : '';
+            var ruleBlock = customRules.length
+              ? ('[사용자 문장형 정정 지침 - 최우선 준수]\n' + customRules.map(function (r, idx) { return (idx + 1) + '. ' + r.rule; }).join('\n') + '\n')
+              : '';
+
             var reviewPrompt =
               ruleBlock +
-              '아래 텍스트에서 마침표(.) 누락, 두 칸 이상 띄어쓰기, 오탈자, 문장 오류를 찾아 JSON으로 반환하세요: ' +
-              '{"findings":[{"type":"missing_period|bad_sentence|double_space|typo","original":"원문","suggestion":"교정안","reason":"20자 내외 이유","start_x":200,"start_y":350}]}\n' +
-              lastExtractedText;
+              '당신은 대한민국 중·고등학교 학교생활기록부(NEIS) 기재요령 및 교열 전문가입니다.\n' +
+              '아래 텍스트를 문장·구절 단위로 빠짐없이 검수하고, 실제 수정이 필요한 항목을 최대 10건까지 JSON으로 반환하세요.\n' +
+              '검수 항목(type):\n' +
+              '- restricted_term: 사교육, 교외대회, 공인어학성적, 특정 학원/교재/브랜드/상호 등 기재 제한 표현\n' +
+              '- subjectivity: 과장·미화 수식(최고의, 탁월한, 완벽한 등), 서열화·비교, 근거 없는 단정\n' +
+              '- tense_consistency: 미래 예측, 일기·감상문식 서술, 문장 간 시점 충돌\n' +
+              '- context_error: 주술 불일치, 조사/어미 호응 오류, 동일 의미 중복·군더더기\n' +
+              '- spelling: 맞춤법·오탈자\n' +
+              '- double_space: 두 칸 이상 띄어쓰기\n' +
+              '- missing_period: 문맥상 마침표가 빠진 서술문\n' +
+              '주의: 종결 어미나 마침표 유무를 획일적으로 강제하지 말고, 원문과 실질적으로 같은 수정안은 제외하세요.\n' +
+              '출력: {"findings":[{"type":"restricted_term|subjectivity|tense_consistency|context_error|spelling|double_space|missing_period","original":"원문","suggestion":"교정안","reason":"25자 내외 근거","start_x":200,"start_y":350}]}\n' +
+              '텍스트:\n' + lastExtractedText;
 
             return fetch('https://generativelanguage.googleapis.com/v1beta/' + activeModel + ':generateContent?key=' + encodeURIComponent(k), {
               method: 'POST', headers: { 'Content-Type': 'application/json' }, referrerPolicy: 'no-referrer',
-              body: JSON.stringify({ contents: [{ parts: [{ text: reviewPrompt }] }], generationConfig: { temperature: 0.1, responseMimeType: 'application/json' } })
+              body: JSON.stringify({ contents: [{ parts: [{ text: reviewPrompt }] }], generationConfig: { temperature: 0.15, responseMimeType: 'application/json' } })
             })
               .then(function (r) { return r.json(); })
               .then(function (r2) {
                 var t2 = (r2.candidates && r2.candidates[0] && r2.candidates[0].content && r2.candidates[0].content.parts && r2.candidates[0].content.parts[0] && r2.candidates[0].content.parts[0].text) || '{}';
                 var o2 = parseJsonLoose(t2);
-                return inspectTextLocally(extractedLines).concat(Array.isArray(o2.findings) ? o2.findings : []);
+                return mergeExpertFindings(inspectTextLocally(extractedLines), o2.findings || []);
               });
           })
           .then(function (finalFindings) {
             renderFindings(finalFindings);
             ctx.clearRect(0, 0, c.width, c.height);
-            msg.textContent = '완료 (' + finalFindings.length + '건 · ' + ((performance.now() - t0) / 1000).toFixed(1) + '초)';
+            msg.textContent = '검수 완료 (' + finalFindings.length + '건 · ' + ((performance.now() - t0) / 1000).toFixed(1) + '초)';
           })
           .catch(function (e) { showErr(e && e.message ? e.message : '스캔 실패'); msg.textContent = '스캔 실패'; })
           .finally(function () { isScanning = false; scanBtn.disabled = false; });
