@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="referrer" content="no-referrer" />
-  <title>생기부 문서 스캐너 v29</title>
+  <title>생기부 문서 스캐너 v30</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif; }
     body { background: #0f172a; color: #fff; height: 100vh; overflow: hidden; }
@@ -77,7 +77,7 @@
     }
 
     .card {
-      position: absolute; width: 238px; background: rgba(15, 23, 42, 0.96);
+      position: absolute; width: 242px; background: rgba(15, 23, 42, 0.96);
       border: 1.5px solid #ef4444; border-radius: 11px; padding: 8px 10px;
       font-size: 12px; line-height: 1.38; pointer-events: auto; touch-action: none;
       user-select: none; -webkit-user-select: none; cursor: grab;
@@ -165,7 +165,7 @@
   <header>
     <div class="title-area">
       <span>생기부 스캐너</span>
-      <span class="ver">v29</span>
+      <span class="ver">v30</span>
     </div>
     <div class="row">
       <button type="button" class="sub" id="helpBtn">사용법</button>
@@ -187,7 +187,7 @@
       <input type="range" id="focusSlider" min="0" max="100" value="50" />
       <button type="button" class="sub" id="autoFocusBtn" style="color:#facc15; background:rgba(250,204,21,0.15);">자동초점</button>
     </div>
-    <div id="msg">v29 고속 스캔 모드. 맞춤법·마침표·두 칸 뜀을 정밀 검사합니다.</div>
+    <div id="msg">v30 초고속 검수 모드. 맞춤법·두 칸 뜀·오탈자·문맥·마침표 누락을 잡습니다.</div>
     <div class="row">
       <button type="button" style="flex:1;" id="scanBtn">문서 스캔</button>
       <button type="button" class="sub" id="retakeBtn">다시 찍기</button>
@@ -305,9 +305,7 @@
     }
 
     function saveCustomRules(arr) {
-      try {
-        localStorage.setItem('custom_rule_sentences_v1', JSON.stringify(arr));
-      } catch (_) {}
+      try { localStorage.setItem('custom_rule_sentences_v1', JSON.stringify(arr)); } catch (_) {}
     }
 
     function addCustomRule(sentence, original, suggestion) {
@@ -329,7 +327,7 @@
       var s = normKey(f && f.suggestion);
       if (!o || !s) return true;
       var type = f && f.type;
-      if (type !== 'double_space' && type !== 'punctuation' && o === s) return true;
+      if (type !== 'double_space' && type !== 'punctuation' && type !== 'missing_period' && o === s) return true;
       var list = loadCustomRules();
       return list.some(function (item) {
         return item.orig && item.orig === o && (!item.sug || item.sug === s);
@@ -338,11 +336,7 @@
 
     function getActiveApiKey() {
       if (sessionApiKey) return sessionApiKey.trim();
-      try {
-        return (localStorage.getItem('gemini_api_key') || '').trim();
-      } catch (_) {
-        return '';
-      }
+      try { return (localStorage.getItem('gemini_api_key') || '').trim(); } catch (_) { return ''; }
     }
 
     function clearCanvasAndPhoto() {
@@ -410,12 +404,7 @@
       document.body.appendChild(ta);
       ta.focus();
       ta.select();
-      try {
-        document.execCommand('copy');
-        if (cb) cb();
-      } catch (_) {
-        msg.textContent = '복사에 실패했습니다.';
-      }
+      try { document.execCommand('copy'); if (cb) cb(); } catch (_) { msg.textContent = '복사에 실패했습니다.'; }
       document.body.removeChild(ta);
     }
 
@@ -452,542 +441,4 @@
         else if (caps.focusMode.includes('single-shot')) adv.push({ focusMode: 'single-shot' });
       }
       if (caps.pointsOfInterest) {
-        adv.push({ pointsOfInterest: [{ x: lastPt.x, y: lastPt.y }] });
-      }
-      if (adv.length) {
-        track.applyConstraints({ advanced: adv }).catch(function () {});
-      }
-    }
-
-    function setFocusDistance(pct) {
-      focusLabel.textContent = '초점 ' + pct + '%';
-      if (!track || !caps.focusDistance || typeof track.applyConstraints !== 'function') return;
-      var minD = Number(caps.focusDistance.min);
-      var maxD = Number(caps.focusDistance.max);
-      if (Number.isNaN(minD) || Number.isNaN(maxD)) return;
-      var val = minD + ((maxD - minD) * Number(pct)) / 100;
-      var adv = [];
-      if (Array.isArray(caps.focusMode) && caps.focusMode.includes('manual')) adv.push({ focusMode: 'manual' });
-      adv.push({ focusDistance: val });
-      track.applyConstraints({ advanced: adv }).catch(function () {});
-    }
-
-    function releaseStream() {
-      try { v.pause(); } catch (_) {}
-      v.srcObject = null;
-      if (stream) {
-        stream.getTracks().forEach(function (t) { try { t.stop(); } catch (_) {} });
-        stream = null;
-        track = null;
-        caps = {};
-      }
-    }
-
-    function openCam() {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        msg.textContent = '이 브라우저는 카메라를 지원하지 않습니다.';
-        return;
-      }
-      msg.textContent = '카메라 연결 시도...';
-      releaseStream();
-
-      navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
-        audio: false
-      })
-        .catch(function () {
-          return navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-        })
-        .then(function (s) {
-          stream = s;
-          track = s.getVideoTracks()[0] || null;
-          caps = track && typeof track.getCapabilities === 'function' ? track.getCapabilities() : {};
-          v.srcObject = s;
-          v.style.display = 'block';
-          clearCanvasAndPhoto();
-          frozen = false;
-          v.play().catch(function () {});
-          setTimeout(function () {
-            msg.textContent = '카메라 켜짐. 문서를 비추고 [문서 스캔]을 누르세요.';
-            setFocusPoint(lastPt.x, lastPt.y);
-            setZoom(currentZoom);
-          }, 220);
-        })
-        .catch(function (e) {
-          msg.textContent = '카메라 오류: ' + (e && e.name ? e.name : '연결 실패');
-        });
-    }
-
-    document.getElementById('camBtn').onclick = openCam;
-
-    document.addEventListener('click', function (e) {
-      if (frozen) return;
-      if (e.target.closest('header, footer, .modal-backdrop, .card, .mask-box')) return;
-      focusRing.style.display = 'block';
-      focusRing.style.left = e.clientX + 'px';
-      focusRing.style.top = e.clientY + 'px';
-      focusRing.style.animation = 'none';
-      void focusRing.offsetWidth;
-      focusRing.style.animation = 'focusPulse 0.65s ease-out forwards';
-      setFocusPoint(e.clientX / window.innerWidth, e.clientY / window.innerHeight);
-      msg.textContent = '초점 위치를 맞췄습니다. [문서 스캔]을 누르세요.';
-    });
-
-    focusSlider.addEventListener('input', function (e) { setFocusDistance(e.target.value); });
-    document.getElementById('autoFocusBtn').onclick = function () {
-      focusSlider.value = 50;
-      focusLabel.textContent = '초점 자동';
-      setFocusPoint(0.5, 0.5);
-    };
-
-    document.getElementById('retakeBtn').onclick = function () {
-      clearCanvasAndPhoto();
-      clearFindingsOnly();
-      v.style.display = 'block';
-      frozen = false;
-      if (v.srcObject) v.play().catch(function () {});
-      setTimeout(function () { setFocusPoint(lastPt.x, lastPt.y); setZoom(currentZoom); }, 150);
-      msg.textContent = '다시 찍기 준비 완료.';
-    };
-
-    function redraw() {
-      svg.innerHTML = '';
-      items.forEach(function (it) {
-        if (!it.el.isConnected) return;
-        var r = it.el.getBoundingClientRect();
-        var ln = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-        ln.setAttribute('x1', r.left + r.width / 2);
-        ln.setAttribute('y1', r.top + r.height / 2);
-        ln.setAttribute('x2', it.x);
-        ln.setAttribute('y2', it.y);
-        ln.setAttribute('stroke', it.color);
-        ln.setAttribute('stroke-width', '2');
-        ln.setAttribute('stroke-dasharray', '4 3');
-        svg.appendChild(ln);
-      });
-    }
-
-    var ruleModal = document.getElementById('ruleModal');
-    var rejectPreview = document.getElementById('rejectPreview');
-    var ruleSentenceInp = document.getElementById('ruleSentenceInp');
-
-    function openRuleCorrectionModal(cardEl) {
-      pendingRejectCard = cardEl;
-      var orig = cardEl.dataset.original || '';
-      var sug = cardEl.dataset.suggestion || '';
-      var reason = cardEl.dataset.reason || '';
-      rejectPreview.innerHTML =
-        '<div><strong>잘못 안내된 항목:</strong> ' + orig + ' → ' + sug + '</div>' +
-        (reason ? '<div style="color:#94a3b8; margin-top:2px;">당시 사유: ' + reason + '</div>' : '');
-      ruleSentenceInp.value = '"' + orig + '" 관련 지적이 잘못되었습니다. 같은 기준의 오탐을 다시 내지 말 것.';
-      ruleModal.style.display = 'flex';
-    }
-
-    document.getElementById('cancelRuleBtn').onclick = function () {
-      pendingRejectCard = null;
-      ruleModal.style.display = 'none';
-    };
-
-    document.getElementById('saveRuleBtn').onclick = function () {
-      var ruleText = ruleSentenceInp.value.trim();
-      if (!ruleText) {
-        msg.textContent = '정정할 규칙 문장을 입력해 주세요.';
-        return;
-      }
-      if (pendingRejectCard) {
-        addCustomRule(ruleText, pendingRejectCard.dataset.original, pendingRejectCard.dataset.suggestion);
-        if (pendingRejectCard.dataset.dotId) {
-          var dotEl = document.getElementById(pendingRejectCard.dataset.dotId);
-          if (dotEl) dotEl.remove();
-        }
-        pendingRejectCard.remove();
-        items = items.filter(function (it) { return it.el !== pendingRejectCard; });
-        redraw();
-        pendingRejectCard = null;
-      } else {
-        addCustomRule(ruleText, '', '');
-      }
-      ruleModal.style.display = 'none';
-      msg.textContent = '문장형 규칙을 저장했습니다. 이후 검수부터 즉시 반영됩니다.';
-    };
-
-    document.addEventListener('pointermove', function (e) {
-      if (draggingMask) {
-        maskBox.style.left = Math.max(8, Math.min(window.innerWidth - maskBox.offsetWidth - 8, e.clientX - off.x)) + 'px';
-        maskBox.style.top = Math.max(56, Math.min(window.innerHeight - maskBox.offsetHeight - 165, e.clientY - off.y)) + 'px';
-        return;
-      }
-      if (!dragEl) return;
-      if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 6) moved = true;
-      dragEl.style.left = Math.max(8, Math.min(window.innerWidth - dragEl.offsetWidth - 8, e.clientX - off.x)) + 'px';
-      dragEl.style.top = Math.max(60, Math.min(window.innerHeight - dragEl.offsetHeight - 175, e.clientY - off.y)) + 'px';
-      redraw();
-    });
-
-    document.addEventListener('pointerup', function () {
-      draggingMask = false;
-      if (!dragEl) return;
-      dragEl.classList.remove('dragging');
-      var action = suppressedAction;
-      suppressedAction = null;
-
-      if (!moved) {
-        if (action === 'reject') {
-          openRuleCorrectionModal(dragEl);
-        } else if (dragEl.dataset.suggestion) {
-          copyTextToClipboard(dragEl.dataset.suggestion, dragEl.querySelector('.copy-pill'));
-        }
-      }
-      dragEl = null;
-    });
-
-    // OCR 원문에서 두 칸 뜀·마침표 공백·중복 마침표를 즉시 검출
-    function detectLocalSpacingAndPeriodIssues(rawText) {
-      var text = String(rawText || '');
-      if (!text.trim()) return [];
-      var findings = [];
-      var seen = {};
-
-      function pushIssue(type, orig, sug, reason, x, y) {
-        var key = type + '|' + orig + '|' + sug;
-        if (seen[key]) return;
-        seen[key] = true;
-        findings.push({ type: type, original: orig, suggestion: sug, reason: reason, x: x, y: y });
-      }
-
-      // 1) 두 칸 이상 연속 띄어쓰기
-      var dblSpaceRe = /[^\n]{0,12}[ ]{2,}[^\n]{0,12}/g;
-      var m;
-      while ((m = dblSpaceRe.exec(text)) !== null) {
-        var orig = m[0];
-        var sug = orig.replace(/[ ]{2,}/g, ' ');
-        var ratioY = Math.min(820, Math.max(180, Math.round((m.index / Math.max(1, text.length)) * 700) + 180));
-        pushIssue('double_space', orig, sug, '실수로 두 칸 뜀(공백 1칸으로 정리)', 500, ratioY);
-        if (findings.length >= 4) break;
-      }
-
-      // 2) 마침표 앞 공백 또는 중복 마침표(.. / ...)
-      var badPeriodRe = /[^\n]{0,10}(?:\s+\.+|\.{2,})[^\n]{0,8}/g;
-      while ((m = badPeriodRe.exec(text)) !== null) {
-        var pOrig = m[0];
-        var pSug = pOrig.replace(/\s+\./g, '.').replace(/\.{2,}/g, '.');
-        var pRatioY = Math.min(820, Math.max(180, Math.round((m.index / Math.max(1, text.length)) * 700) + 220));
-        pushIssue('punctuation', pOrig, pSug, '마침표 공백 또는 중복 표기 오류', 500, pRatioY);
-        if (findings.length >= 6) break;
-      }
-
-      return findings;
-    }
-
-    function mergeFindings(localList, aiList) {
-      var combined = [];
-      var seen = {};
-      function addAll(arr) {
-        (Array.isArray(arr) ? arr : []).forEach(function (f) {
-          if (!f || isFilteredByCustomRules(f)) return;
-          var key = (f.type || '') + '|' + normKey(f.original) + '|' + normKey(f.suggestion);
-          if (seen[key]) return;
-          seen[key] = true;
-          combined.push(f);
-        });
-      }
-      addAll(localList);
-      addAll(aiList);
-      return combined.slice(0, 5);
-    }
-
-    function showCards(list) {
-      clearFindingsOnly();
-      var cleanList = (Array.isArray(list) ? list : []).slice(0, 5);
-
-      cleanList.forEach(function (f, i) {
-        var ax = ((Number(f.x) || 500) / 1000) * window.innerWidth;
-        var ay = ((Number(f.y) || 500) / 1000) * window.innerHeight;
-        var color = f.type === 'double_space' ? '#f97316'
-          : f.type === 'punctuation' ? '#eab308'
-          : f.type === 'spelling' ? '#f59e0b'
-          : f.type === 'suitability' ? '#38bdf8' : '#10b981';
-        var bg = f.type === 'double_space' ? 'rgba(249,115,22,0.24)'
-          : f.type === 'punctuation' ? 'rgba(234,179,8,0.24)'
-          : f.type === 'spelling' ? 'rgba(245,158,11,0.22)'
-          : f.type === 'suitability' ? 'rgba(56,189,248,0.22)' : 'rgba(16,185,129,0.22)';
-        var typeLabel = f.type === 'double_space' ? '두 칸 뜀'
-          : f.type === 'punctuation' ? '마침표'
-          : f.type === 'spelling' ? '맞춤법'
-          : f.type === 'suitability' ? '적절성' : '교정';
-        var dotId = 'dot-' + Date.now() + '-' + i;
-
-        var dot = document.createElement('div');
-        dot.id = dotId;
-        dot.className = 'dot';
-        dot.style.left = ax + 'px';
-        dot.style.top = ay + 'px';
-        dot.style.background = bg;
-        boxes.appendChild(dot);
-
-        var original = String(f.original || '').trim();
-        var suggestion = String(f.suggestion || '').trim();
-        var reason = String(f.reason || '').trim();
-        var el = document.createElement('div');
-        el.className = 'card';
-        el.style.borderColor = color;
-        el.style.left = '16px';
-        el.style.top = (76 + i * 112) + 'px';
-        el.dataset.original = original;
-        el.dataset.suggestion = suggestion;
-        el.dataset.reason = reason;
-        el.dataset.dotId = dotId;
-        el.innerHTML =
-          '<div class="card-top">' +
-            '<span>' + typeLabel + '</span>' +
-            '<div class="card-actions">' +
-              '<span class="fix-pill" data-role="reject">오류 정정</span>' +
-              '<span class="copy-pill" data-role="copy">복사</span>' +
-            '</div>' +
-          '</div>' +
-          '<div class="orig-txt">' + original + '</div>' +
-          '<div class="sug-txt">→ ' + suggestion + '</div>' +
-          (reason ? '<div class="why-txt">' + reason + '</div>' : '');
-
-        el.addEventListener('pointerdown', function (e) {
-          e.stopPropagation();
-          var targetBtn = e.target.closest('[data-role]');
-          suppressedAction = targetBtn ? targetBtn.getAttribute('data-role') : 'copy';
-          dragEl = el;
-          moved = false;
-          downPos.x = e.clientX;
-          downPos.y = e.clientY;
-          off.x = e.clientX - (parseFloat(el.style.left) || 0);
-          off.y = e.clientY - (parseFloat(el.style.top) || 0);
-          el.classList.add('dragging');
-        });
-
-        boxes.appendChild(el);
-        items.push({ x: ax, y: ay, el: el, color: color });
-      });
-      redraw();
-      return cleanList.length;
-    }
-
-    function resolveModelFast(key) {
-      if (cachedModelName) return Promise.resolve(cachedModelName);
-      return fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(key), { referrerPolicy: 'no-referrer' })
-        .then(function (r) { return r.json(); })
-        .then(function (d) {
-          var ms = (d.models || []).filter(function (m) {
-            return m.supportedGenerationMethods && m.supportedGenerationMethods.indexOf('generateContent') !== -1;
-          });
-          var pick =
-            ms.find(function (m) { return m.name.indexOf('flash-lite') !== -1; }) ||
-            ms.find(function (m) { return m.name.indexOf('flash') !== -1; }) ||
-            ms[0];
-          if (!pick) throw new Error('사용 가능한 모델이 없습니다.');
-          cachedModelName = pick.name;
-          return cachedModelName;
-        });
-    }
-
-    function callGeminiFast(modelName, key, prompt, base64, useFastConfig) {
-      var body = {
-        contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: 'image/jpeg', data: base64 } }] }],
-        generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }
-      };
-      if (useFastConfig) {
-        body.generationConfig.thinkingConfig = { thinkingBudget: 0 };
-      }
-      return fetch('https://generativelanguage.googleapis.com/v1beta/' + modelName + ':generateContent?key=' + encodeURIComponent(key), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        referrerPolicy: 'no-referrer',
-        body: JSON.stringify(body)
-      }).then(function (r) {
-        return r.json().then(function (res) {
-          if (!r.ok && useFastConfig) {
-            return callGeminiFast(modelName, key, prompt, base64, false);
-          }
-          if (!r.ok) {
-            cachedModelName = '';
-            throw new Error((res && res.error && res.error.message) || ('API 오류 ' + r.status));
-          }
-          return res;
-        });
-      });
-    }
-
-    scanBtn.onclick = function () {
-      if (isScanning) return;
-      var k = getActiveApiKey();
-      if (!k) { msg.textContent = '[API] 버튼에서 키를 입력하세요.'; return; }
-      if (!frozen && !v.videoWidth) { msg.textContent = '먼저 [카메라]를 누르세요.'; return; }
-
-      isScanning = true;
-      scanBtn.disabled = true;
-      var t0 = performance.now();
-
-      var b64 = '';
-      if (!frozen) {
-        var vw = v.videoWidth, vh = v.videoHeight;
-        var hwZoom = (track && caps.zoom && Number(caps.zoom.max) > (Number(caps.zoom.min) || 1));
-        var cropRatio = (!hwZoom && currentZoom > 1) ? (1 / currentZoom) : 1;
-        var sw = Math.round(vw * cropRatio), sh = Math.round(vh * cropRatio);
-        var sx = Math.round((vw - sw) / 2), sy = Math.round((vh - sh) / 2);
-        var maxSide = 1600;
-        var scale = Math.max(sw, sh) > maxSide ? maxSide / Math.max(sw, sh) : 1;
-        c.width = Math.round(sw * scale);
-        c.height = Math.round(sh * scale);
-
-        ctx.save();
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'medium';
-        if (sharpenEnabled) ctx.filter = 'contrast(1.22) brightness(1.04)';
-        ctx.drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
-        ctx.restore();
-
-        if (maskBox.style.display === 'flex') {
-          var mr = maskBox.getBoundingClientRect();
-          ctx.fillStyle = '#0f172a';
-          ctx.fillRect(
-            (mr.left / window.innerWidth) * c.width,
-            (mr.top / window.innerHeight) * c.height,
-            (mr.width / window.innerWidth) * c.width,
-            (mr.height / window.innerHeight) * c.height
-          );
-        }
-
-        var url = c.toDataURL('image/jpeg', 0.84);
-        p.src = url;
-        p.style.display = 'block';
-        v.style.display = 'none';
-        frozen = true;
-        b64 = url.split(',')[1];
-      } else {
-        b64 = p.src.split(',')[1];
-      }
-
-      msg.textContent = '고속 검수 중...';
-      var customRules = loadCustomRules();
-      var rulePromptBlock = customRules.length
-        ? ('[최우선 정정 지침]\n' + customRules.map(function (r, idx) { return (idx + 1) + '. ' + r.rule; }).join('\n') + '\n')
-        : '';
-
-      var prompt =
-        '한국어 맞춤법·구두점·생기부 문장 검수관입니다. ' +
-        rulePromptBlock +
-        '이미지 속 텍스트에서 다음 오류를 빠짐없이 찾아 JSON만 반환하세요:\n' +
-        '1) double_space: 실수로 두 칸 이상 뛴 공백(원문·수정안의 공백 차이를 정확히 보존)\n' +
-        '2) punctuation: 마침표 앞 공백, 중복 마침표(..), 문장 간 구두점·마침표 오류\n' +
-        '3) spelling: 맞춤법·띄어쓰기·조사/어미 오류\n' +
-        '4) suitability: 생기부 기재 적절성·객관성 문제\n' +
-        '출력 형식: {"ocr_text":"원문 요약","findings":[{"type":"double_space|punctuation|spelling|suitability","original":"원문","suggestion":"교정안","reason":"사유","x":500,"y":450}]}';
-
-      resolveModelFast(k)
-        .then(function (modelName) {
-          return callGeminiFast(modelName, k, prompt, b64, true);
-        })
-        .then(function (res) {
-          var t = (res.candidates && res.candidates[0] && res.candidates[0].content && res.candidates[0].content.parts && res.candidates[0].content.parts[0] && res.candidates[0].content.parts[0].text) || '{}';
-          var cl = t.replace(/```json|```/gi, '').trim();
-          var obj = JSON.parse(cl.slice(cl.indexOf('{'), cl.lastIndexOf('}') + 1));
-          var localIssues = detectLocalSpacingAndPeriodIssues(obj.ocr_text || '');
-          var merged = mergeFindings(localIssues, obj.findings || []);
-          var count = showCards(merged);
-          ctx.clearRect(0, 0, c.width, c.height);
-          var sec = ((performance.now() - t0) / 1000).toFixed(1);
-          msg.textContent = count > 0
-            ? ('검수 완료 (' + count + '건 · ' + sec + '초) — 복사 또는 [오류 정정]')
-            : ('검수 완료: 이상 없음 (' + sec + '초)');
-        })
-        .catch(function (e) {
-          msg.textContent = '오류: ' + (e && e.message ? e.message : '실패');
-        })
-        .finally(function () {
-          isScanning = false;
-          scanBtn.disabled = false;
-        });
-    };
-
-    // 사용법 및 등록 규칙 관리 모달
-    var helpModal = document.getElementById('helpModal');
-    var learnedCountTxt = document.getElementById('learnedCountTxt');
-    var ruleListContainer = document.getElementById('ruleListContainer');
-
-    function renderRuleList() {
-      var list = loadCustomRules();
-      learnedCountTxt.textContent = '등록된 문장형 정정 규칙: ' + list.length + '건';
-      ruleListContainer.innerHTML = '';
-      if (!list.length) {
-        ruleListContainer.innerHTML = '<div style="color:#64748b; padding:4px 0;">아직 등록된 정정 규칙이 없습니다.</div>';
-        return;
-      }
-      list.forEach(function (item) {
-        var row = document.createElement('div');
-        row.className = 'rule-item';
-        var txt = document.createElement('div');
-        txt.textContent = '• ' + item.rule;
-        var delBtn = document.createElement('button');
-        delBtn.type = 'button';
-        delBtn.className = 'rule-del';
-        delBtn.textContent = '삭제';
-        delBtn.onclick = function () {
-          var next = loadCustomRules().filter(function (x) { return x.id !== item.id; });
-          saveCustomRules(next);
-          renderRuleList();
-          msg.textContent = '선택한 정정 규칙을 삭제했습니다.';
-        };
-        row.appendChild(txt);
-        row.appendChild(delBtn);
-        ruleListContainer.appendChild(row);
-      });
-    }
-
-    document.getElementById('helpBtn').onclick = function () {
-      renderRuleList();
-      helpModal.style.display = 'flex';
-    };
-    document.getElementById('closeHelpBtn').onclick = function () {
-      helpModal.style.display = 'none';
-    };
-    document.getElementById('resetLearnedBtn').onclick = function () {
-      try { localStorage.removeItem('custom_rule_sentences_v1'); } catch (_) {}
-      renderRuleList();
-      msg.textContent = '등록된 모든 정정 규칙을 초기화했습니다.';
-    };
-
-    // API 모달
-    var modal = document.getElementById('modal');
-    var keyInp = document.getElementById('keyInp');
-    var persistChk = document.getElementById('persistKeyChk');
-
-    document.getElementById('apiBtn').onclick = function () {
-      var saved = '';
-      try { saved = localStorage.getItem('gemini_api_key') || ''; } catch (_) {}
-      keyInp.value = sessionApiKey || saved;
-      persistChk.checked = Boolean(saved);
-      modal.style.display = 'flex';
-    };
-    document.getElementById('closeBtn').onclick = function () { modal.style.display = 'none'; };
-    document.getElementById('clearKeyBtn').onclick = function () {
-      sessionApiKey = '';
-      cachedModelName = '';
-      keyInp.value = '';
-      persistChk.checked = false;
-      try { localStorage.removeItem('gemini_api_key'); } catch (_) {}
-      msg.textContent = 'API 키를 삭제했습니다.';
-    };
-    document.getElementById('saveBtn').onclick = function () {
-      var val = keyInp.value.trim();
-      sessionApiKey = val;
-      cachedModelName = '';
-      try {
-        if (persistChk.checked && val) {
-          localStorage.setItem('gemini_api_key', val);
-        } else {
-          localStorage.removeItem('gemini_api_key');
-        }
-      } catch (_) {}
-      modal.style.display = 'none';
-      msg.textContent = persistChk.checked ? 'API 키를 저장했습니다.' : '이번 탭 세션에만 API 키를 적용했습니다.';
-    };
-  </script>
-</body>
-</html>
+        adv.push({ pointsOfInterest: [{ x: lastPt.x, y: last
