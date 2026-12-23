@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="referrer" content="no-referrer" />
-  <title>생기부 문서 스캐너 v34</title>
+  <title>생기부 문서 스캐너 v35</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif; }
     body { background: #0f172a; color: #fff; height: 100vh; overflow: hidden; }
@@ -101,7 +101,7 @@
   </div>
 
   <header>
-    <div class="title-area"><span>생기부 스캐너</span><span class="ver">v34</span></div>
+    <div class="title-area"><span>생기부 스캐너</span><span class="ver">v35</span></div>
     <div class="row">
       <button type="button" class="sub" id="helpBtn">사용법</button>
       <button type="button" class="sub" id="maskBtn">가림막</button>
@@ -122,7 +122,7 @@
       <input type="range" id="focusSlider" min="0" max="100" value="50" />
       <button type="button" class="sub" id="autoFocusBtn">자동초점</button>
     </div>
-    <div id="msg">v34 2단 고해상도 판독·드래그 고정 모드.</div>
+    <div id="msg">v35 마침표 재검사·2단 크롭·드래그 고정 모드.</div>
     <div class="row">
       <button type="button" style="flex:1;" id="scanBtn">문서 스캔</button>
       <button type="button" class="sub" id="retakeBtn">다시 찍기</button>
@@ -186,8 +186,18 @@
       }
 
       function getKey() {
-        try { return (sessionStorage.getItem('gemini_key_v34') || localStorage.getItem('gemini_api_key') || '').trim(); }
+        try { return (sessionStorage.getItem('gemini_key_v35') || localStorage.getItem('gemini_api_key') || '').trim(); }
         catch (_) { return ''; }
+      }
+
+      function parseJsonLoose(raw) {
+        var cleaned = String(raw || '').replace(/```json|```/gi, '').trim();
+        var start = cleaned.indexOf('{');
+        var end = cleaned.lastIndexOf('}');
+        if (start !== -1 && end !== -1 && end > start) {
+          cleaned = cleaned.slice(start, end + 1);
+        }
+        return JSON.parse(cleaned);
       }
 
       function redrawLines() {
@@ -308,7 +318,6 @@
         redrawLines();
       }
 
-      // 2차 크롭 판독: 1차에서 잡힌 문장 영역을 확대해 마침표 누락 vs 문장 오류를 재검증
       function refineFindingsWithCrops(modelName, key, sourceImg, findings) {
         var targets = (findings || []).slice(0, 3);
         if (!targets.length || !sourceImg.complete || !sourceImg.naturalWidth) {
@@ -316,15 +325,15 @@
         }
 
         var tasks = targets.map(function (f) {
-          var cx = Math.max(0, Math.min(0.8, ((Number(f.start_x) || 250) / 1000) - 0.12));
-          var cy = Math.max(0, Math.min(0.85, ((Number(f.start_y) || 400) / 1000) - 0.06));
-          var cw = 0.72, ch = 0.18;
+          var cx = Math.max(0, Math.min(0.15, ((Number(f.start_x) || 120) / 1000) - 0.08));
+          var cy = Math.max(0, Math.min(0.82, ((Number(f.start_y) || 400) / 1000) - 0.06));
+          var cw = 0.96, ch = 0.22;
           var sx = Math.round(cx * sourceImg.naturalWidth);
           var sy = Math.round(cy * sourceImg.naturalHeight);
-          var sw = Math.max(120, Math.min(sourceImg.naturalWidth - sx, Math.round(cw * sourceImg.naturalWidth)));
-          var sh = Math.max(48, Math.min(sourceImg.naturalHeight - sy, Math.round(ch * sourceImg.naturalHeight)));
+          var sw = Math.max(160, Math.min(sourceImg.naturalWidth - sx, Math.round(cw * sourceImg.naturalWidth)));
+          var sh = Math.max(56, Math.min(sourceImg.naturalHeight - sy, Math.round(ch * sourceImg.naturalHeight)));
 
-          cropCanvas.width = Math.min(1400, sw);
+          cropCanvas.width = Math.min(1600, sw);
           cropCanvas.height = Math.round(cropCanvas.width * (sh / sw));
           cropCtx.save();
           cropCtx.imageSmoothingEnabled = true;
@@ -335,7 +344,7 @@
 
           var cropB64 = cropCanvas.toDataURL('image/jpeg', 0.92).split(',')[1];
           var refinePrompt =
-            '확대된 문장 크롭입니다. 글자를 다시 읽고 아래 중 하나로 판정하세요.\n' +
+            '확대된 문장 크롭입니다(줄 끝·여백 포함). 글자를 다시 읽고 아래 중 하나로 판정하세요.\n' +
             '- missing_period: 문장 뜻과 문법은 맞지만 끝 마침표(.)만 빠짐\n' +
             '- bad_sentence: 잘못 쓴 문장(비문, 주술 불일치, 조사/어미 오류, 오탈자)\n' +
             '- double_space: 두 칸 이상 띄어쓰기\n' +
@@ -354,8 +363,7 @@
             .then(function (r) { return r.json(); })
             .then(function (res) {
               var txt = (res.candidates && res.candidates[0] && res.candidates[0].content && res.candidates[0].content.parts && res.candidates[0].content.parts[0] && res.candidates[0].content.parts[0].text) || '';
-              var rObj = JSON.parse(txt.replace(/```json|```/gi, '').trim());
-              return Object.assign({}, f, rObj);
+              return Object.assign({}, f, parseJsonLoose(txt));
             })
             .catch(function () { return f; });
         });
@@ -374,7 +382,7 @@
       document.getElementById('closeBtn').onclick = function () { document.getElementById('modal').style.display = 'none'; };
       document.getElementById('saveBtn').onclick = function () {
         var val = document.getElementById('keyInp').value.trim();
-        try { sessionStorage.setItem('gemini_key_v34', val); localStorage.setItem('gemini_api_key', val); } catch (_) {}
+        try { sessionStorage.setItem('gemini_key_v35', val); localStorage.setItem('gemini_api_key', val); } catch (_) {}
         cachedModelName = '';
         document.getElementById('modal').style.display = 'none';
         msg.textContent = 'API 키 저장됨';
@@ -442,6 +450,16 @@
           ctx.imageSmoothingQuality = 'high';
           if (sharpenEnabled) ctx.filter = 'contrast(1.3) brightness(1.05)';
           ctx.drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
+          if (maskBox.style.display === 'flex') {
+            var mr = maskBox.getBoundingClientRect();
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(
+              (mr.left / window.innerWidth) * c.width,
+              (mr.top / window.innerHeight) * c.height,
+              (mr.width / window.innerWidth) * c.width,
+              (mr.height / window.innerHeight) * c.height
+            );
+          }
           ctx.restore();
           var url = c.toDataURL('image/jpeg', 0.92);
           p.src = url; p.style.display = 'block'; v.style.display = 'none'; frozen = true;
@@ -484,9 +502,36 @@
           .then(function (r) { return r.json(); })
           .then(function (res) {
             var txt = (res.candidates && res.candidates[0] && res.candidates[0].content && res.candidates[0].content.parts && res.candidates[0].content.parts[0] && res.candidates[0].content.parts[0].text) || '{}';
-            var obj = JSON.parse(txt.replace(/```json|```/gi, '').trim());
-            msg.textContent = '2차 크롭 정밀 판독 중...';
-            return refineFindingsWithCrops(activeModel, k, p, obj.findings || []);
+            var obj = {};
+            try { obj = parseJsonLoose(txt); } catch (_) { obj = {}; }
+            var baseList = Array.isArray(obj.findings) ? obj.findings : [];
+
+            if (baseList.length > 0) {
+              msg.textContent = '2차 크롭 정밀 판독 중...';
+              return refineFindingsWithCrops(activeModel, k, p, baseList);
+            }
+
+            msg.textContent = '마침표 누락 재검사 중...';
+            var periodPrompt =
+              '이미지 속 모든 문장을 줄 단위로 읽고, 문장 끝이 명사형(함/임/기/음 등)인데 마침표(.)가 빠진 곳을 빠짐없이 찾으세요. ' +
+              'JSON만 반환: {"findings":[{"type":"missing_period","original":"원문","suggestion":"원문.","reason":"문장 끝 마침표 누락","start_x":500,"start_y":500}]}';
+
+            return fetch('https://generativelanguage.googleapis.com/v1beta/' + activeModel + ':generateContent?key=' + encodeURIComponent(k), {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              referrerPolicy: 'no-referrer',
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: periodPrompt }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }],
+                generationConfig: { temperature: 0.0, responseMimeType: 'application/json' }
+              })
+            })
+              .then(function (r) { return r.json(); })
+              .then(function (r2) {
+                var t2 = (r2.candidates && r2.candidates[0] && r2.candidates[0].content && r2.candidates[0].content.parts && r2.candidates[0].content.parts[0] && r2.candidates[0].content.parts[0].text) || '{}';
+                var o2 = parseJsonLoose(t2);
+                return Array.isArray(o2.findings) ? o2.findings : [];
+              })
+              .catch(function () { return []; });
           })
           .then(function (finalFindings) {
             renderFindings(finalFindings);
