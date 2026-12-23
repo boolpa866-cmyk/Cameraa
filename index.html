@@ -36,4 +36,294 @@
       display: flex; justify-content: space-between; align-items: center;
       padding: 10px; background: rgba(15, 23, 42, 0.96); gap: 4px;
     }
-    .title-area { display: flex; align-items: center; gap: 5px; font-weight: 700; font-size
+    .title-area { display: flex; align-items: center; gap: 5px; font-weight: 700; font-size: 13px; white-space: nowrap; }
+    .ver { font-size: 10px; color: #38bdf8; background: #1e293b; padding: 2px 6px; border-radius: 999px; }
+
+    footer {
+      position: fixed; bottom: 0; left: 0; right: 0; z-index: 50;
+      padding: 10px 14px 16px; background: rgba(15, 23, 42, 0.96);
+      display: flex; flex-direction: column; gap: 7px;
+    }
+    .row { display: flex; gap: 5px; align-items: center; }
+    .ctrl-bar { display: flex; gap: 8px; align-items: center; font-size: 11.5px; color: #facc15; }
+    .ctrl-bar.zoom { color: #38bdf8; }
+    .ctrl-label { min-width: 58px; font-weight: 700; }
+    input[type="range"] { flex: 1; accent-color: #facc15; }
+    #zoomSlider { accent-color: #38bdf8; }
+
+    button {
+      background: #2563eb; color: #fff; border: none; border-radius: 9px;
+      padding: 12px; font-size: 14px; font-weight: 700; cursor: pointer;
+    }
+    button.sub { background: #334155; font-size: 11px; padding: 7px 8px; white-space: nowrap; }
+    button.danger { background: #7f1d1d; color: #fecaca; font-size: 11px; padding: 7px 8px; white-space: nowrap; }
+    #msg { font-size: 12px; color: #e2e8f0; line-height: 1.4; word-break: break-word; }
+
+    #layer { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
+    svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+    .dot {
+      position: absolute; width: 20px; height: 20px; border-radius: 50%;
+      transform: translate(-50%, -50%); border: 1.5px solid #fff;
+      background: rgba(239, 68, 68, 0.25); pointer-events: none;
+    }
+    .card {
+      position: absolute; width: 236px; background: rgba(15, 23, 42, 0.96);
+      border: 1.5px solid #ef4444; border-radius: 11px; padding: 8px 10px;
+      font-size: 12px; pointer-events: auto; touch-action: none;
+    }
+    .card-top { display: flex; justify-content: space-between; gap: 4px; margin-bottom: 4px; font-size: 10px; color: #94a3b8; }
+    .copy-pill, .fix-pill { padding: 2px 6px; border-radius: 5px; font-weight: 700; font-size: 10px; }
+    .copy-pill { background: rgba(56, 189, 248, 0.2); color: #38bdf8; }
+    .fix-pill { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
+    .orig-txt { text-decoration: line-through; color: #94a3b8; font-size: 11px; }
+    .sug-txt { font-weight: 700; margin-top: 2px; }
+
+    .modal-backdrop {
+      display: none; position: fixed; inset: 0; z-index: 80;
+      background: rgba(0, 0, 0, 0.85); justify-content: center; align-items: center; padding: 16px;
+    }
+    .box { background: #1e293b; border: 1px solid #334155; padding: 16px; border-radius: 12px; width: 100%; max-width: 380px; }
+    .warn-box { background: rgba(127, 29, 29, 0.4); color: #fecaca; padding: 10px; border-radius: 8px; font-size: 12px; margin: 10px 0; }
+    input[type="text"], textarea { width: 100%; padding: 9px; margin: 8px 0; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #fff; }
+  </style>
+</head>
+<body>
+  <div id="errBanner"></div>
+  <video id="v" autoplay playsinline muted></video>
+  <img id="p" alt="캡처" />
+  <div id="focusRing"></div>
+  <div id="mask1" class="mask-box" style="top:110px; left:24px;">개인정보 가림막</div>
+  <canvas id="c" style="display:none;"></canvas>
+
+  <div id="layer">
+    <svg id="s"></svg>
+    <div id="boxes"></div>
+  </div>
+
+  <header>
+    <div class="title-area"><span>생기부 스캐너</span><span class="ver">v32</span></div>
+    <div class="row">
+      <button type="button" class="sub" id="helpBtn">사용법</button>
+      <button type="button" class="sub" id="maskBtn">가림막</button>
+      <button type="button" class="sub" id="camBtn">카메라</button>
+      <button type="button" class="sub" id="apiBtn">API</button>
+      <button type="button" class="danger" id="wipeBtn">초기화</button>
+    </div>
+  </header>
+
+  <footer>
+    <div class="ctrl-bar zoom">
+      <span class="ctrl-label" id="zoomLabel">확대 1.0x</span>
+      <input type="range" id="zoomSlider" min="10" max="30" value="10" />
+      <button type="button" class="sub" id="sharpenBtn">선명화 ON</button>
+    </div>
+    <div class="ctrl-bar">
+      <span class="ctrl-label" id="focusLabel">초점 자동</span>
+      <input type="range" id="focusSlider" min="0" max="100" value="50" />
+      <button type="button" class="sub" id="autoFocusBtn">자동초점</button>
+    </div>
+    <div id="msg">v32 복구 완료. 버튼을 눌러 테스트하세요.</div>
+    <div class="row">
+      <button type="button" style="flex:1;" id="scanBtn">문서 스캔</button>
+      <button type="button" class="sub" id="retakeBtn">다시 찍기</button>
+    </div>
+  </footer>
+
+  <div id="helpModal" class="modal-backdrop">
+    <div class="box">
+      <div style="font-weight:700;">사용법 안내</div>
+      <div class="warn-box">주의 : 개인정보는 찍지않기, 구글 개인 API키로 공유 금지</div>
+      <div style="font-size:13px; margin-bottom:12px;">1. 카메라 누르기. 문서스캔. 다시찍기</div>
+      <div class="row" style="justify-content:flex-end;">
+        <button type="button" id="closeHelpBtn">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal" class="modal-backdrop">
+    <div class="box">
+      <div style="font-weight:700;">Gemini API 키</div>
+      <input type="text" id="keyInp" placeholder="AIzaSy..." />
+      <div class="row" style="justify-content:flex-end;">
+        <button type="button" class="sub" id="closeBtn">닫기</button>
+        <button type="button" id="saveBtn">저장</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var errBanner = document.getElementById('errBanner');
+      function showErr(txt) {
+        if (!errBanner) return;
+        errBanner.style.display = 'block';
+        errBanner.textContent = '스크립트 오류: ' + txt;
+      }
+      window.addEventListener('error', function (e) { showErr(e.message || '실행 오류'); });
+      window.addEventListener('unhandledrejection', function (e) { showErr((e.reason && e.reason.message) || '비동기 오류'); });
+
+      var v = document.getElementById('v');
+      var p = document.getElementById('p');
+      var c = document.getElementById('c');
+      var ctx = c.getContext('2d');
+      var msg = document.getElementById('msg');
+      var boxes = document.getElementById('boxes');
+      var svg = document.getElementById('s');
+      var maskBox = document.getElementById('mask1');
+      var stream = null;
+      var track = null;
+      var caps = {};
+      var currentZoom = 1.0;
+      var sharpenEnabled = true;
+      var frozen = false;
+      var cachedModelName = '';
+      var isScanning = false;
+
+      function stopStreamOnly(s) {
+        if (!s) return;
+        s.getTracks().forEach(function (t) { try { t.stop(); } catch (_) {} });
+      }
+
+      function getKey() {
+        try { return (sessionStorage.getItem('gemini_key_v32') || localStorage.getItem('gemini_api_key') || '').trim(); }
+        catch (_) { return ''; }
+      }
+
+      document.getElementById('helpBtn').onclick = function () {
+        document.getElementById('helpModal').style.display = 'flex';
+      };
+      document.getElementById('closeHelpBtn').onclick = function () {
+        document.getElementById('helpModal').style.display = 'none';
+      };
+      document.getElementById('apiBtn').onclick = function () {
+        document.getElementById('keyInp').value = getKey();
+        document.getElementById('modal').style.display = 'flex';
+      };
+      document.getElementById('closeBtn').onclick = function () {
+        document.getElementById('modal').style.display = 'none';
+      };
+      document.getElementById('saveBtn').onclick = function () {
+        var val = document.getElementById('keyInp').value.trim();
+        try { sessionStorage.setItem('gemini_key_v32', val); localStorage.setItem('gemini_api_key', val); } catch (_) {}
+        cachedModelName = '';
+        document.getElementById('modal').style.display = 'none';
+        msg.textContent = 'API 키 저장됨';
+      };
+      document.getElementById('maskBtn').onclick = function () {
+        maskBox.style.display = (maskBox.style.display === 'flex') ? 'none' : 'flex';
+      };
+      document.getElementById('sharpenBtn').onclick = function () {
+        sharpenEnabled = !sharpenEnabled;
+        this.textContent = sharpenEnabled ? '선명화 ON' : '선명화 OFF';
+      };
+      document.getElementById('zoomSlider').oninput = function () {
+        currentZoom = Number(this.value) / 10;
+        document.getElementById('zoomLabel').textContent = '확대 ' + currentZoom.toFixed(1) + 'x';
+        v.style.transform = 'scale(' + currentZoom + ')';
+      };
+      document.getElementById('wipeBtn').onclick = function () {
+        p.removeAttribute('src'); p.style.display = 'none'; v.style.display = 'block';
+        boxes.innerHTML = ''; svg.innerHTML = ''; frozen = false;
+        msg.textContent = '초기화 완료';
+      };
+      document.getElementById('retakeBtn').onclick = function () {
+        p.removeAttribute('src'); p.style.display = 'none'; v.style.display = 'block';
+        boxes.innerHTML = ''; svg.innerHTML = ''; frozen = false;
+        if (v.srcObject) v.play().catch(function () {});
+        msg.textContent = '다시 찍기 준비 완료';
+      };
+
+      document.getElementById('camBtn').onclick = function () {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          msg.textContent = '카메라 API 미지원'; return;
+        }
+        var prev = stream;
+        msg.textContent = '카메라 연결 시도...';
+        navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false })
+          .catch(function () { return navigator.mediaDevices.getUserMedia({ video: true, audio: false }); })
+          .then(function (s) {
+            stopStreamOnly(prev);
+            stream = s;
+            track = s.getVideoTracks()[0] || null;
+            caps = track && typeof track.getCapabilities === 'function' ? track.getCapabilities() : {};
+            v.srcObject = s; v.style.display = 'block'; p.style.display = 'none'; frozen = false;
+            return v.play().catch(function () {});
+          })
+          .then(function () { msg.textContent = '카메라 켜짐'; })
+          .catch(function (e) { msg.textContent = '카메라 오류: ' + (e && e.name ? e.name : '연결 실패'); });
+      };
+
+      document.getElementById('scanBtn').onclick = function () {
+        if (isScanning) return;
+        var k = getKey();
+        if (!k) { msg.textContent = '[API]에서 키를 저장하세요.'; return; }
+        if (!frozen && !v.videoWidth) { msg.textContent = '먼저 [카메라]를 누르세요.'; return; }
+        isScanning = true;
+        var t0 = performance.now();
+        var b64 = '';
+        if (!frozen) {
+          var vw = v.videoWidth, vh = v.videoHeight;
+          var crop = currentZoom > 1 ? (1 / currentZoom) : 1;
+          var sw = Math.round(vw * crop), sh = Math.round(vh * crop);
+          var sx = Math.round((vw - sw) / 2), sy = Math.round((vh - sh) / 2);
+          var scale = Math.max(sw, sh) > 1280 ? 1280 / Math.max(sw, sh) : 1;
+          c.width = Math.round(sw * scale); c.height = Math.round(sh * scale);
+          ctx.save();
+          if (sharpenEnabled) ctx.filter = 'contrast(1.22) brightness(1.04)';
+          ctx.drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
+          ctx.restore();
+          var url = c.toDataURL('image/jpeg', 0.78);
+          p.src = url; p.style.display = 'block'; v.style.display = 'none'; frozen = true;
+          b64 = url.split(',')[1];
+        } else {
+          b64 = (p.src.split(',')[1] || '');
+        }
+        msg.textContent = '검수 중...';
+        var getModel = cachedModelName
+          ? Promise.resolve(cachedModelName)
+          : fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(k), { referrerPolicy: 'no-referrer' })
+              .then(function (r) { return r.json(); })
+              .then(function (d) {
+                var ms = (d.models || []).filter(function (m) { return m.supportedGenerationMethods && m.supportedGenerationMethods.indexOf('generateContent') !== -1; });
+                var pick = ms.find(function (m) { return m.name.indexOf('flash-lite') !== -1; }) || ms[0];
+                if (!pick) throw new Error('모델 없음');
+                cachedModelName = pick.name;
+                return cachedModelName;
+              });
+
+        getModel.then(function (modelName) {
+          var prompt = '한국어 맞춤법·오탈자·두 칸 띄어쓰기·마침표 누락·문맥 오류 검수관입니다. JSON만 반환: {"findings":[{"type":"spelling","original":"원문","suggestion":"교정안","reason":"사유","x":500,"y":450}]}';
+          return fetch('https://generativelanguage.googleapis.com/v1beta/' + modelName + ':generateContent?key=' + encodeURIComponent(k), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            referrerPolicy: 'no-referrer',
+            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }], generationConfig: { temperature: 0.1, responseMimeType: 'application/json' } })
+          });
+        })
+          .then(function (r) { return r.json(); })
+          .then(function (res) {
+            var txt = (res.candidates && res.candidates[0] && res.candidates[0].content && res.candidates[0].content.parts && res.candidates[0].content.parts[0] && res.candidates[0].content.parts[0].text) || '{}';
+            var obj = JSON.parse(txt.replace(/```json|```/gi, '').trim());
+            boxes.innerHTML = ''; svg.innerHTML = '';
+            (obj.findings || []).slice(0, 5).forEach(function (f, i) {
+              var card = document.createElement('div');
+              card.className = 'card';
+              card.style.left = '16px'; card.style.top = (76 + i * 102) + 'px';
+              card.innerHTML = '<div class="card-top"><span>교정</span><span class="copy-pill">복사</span></div><div class="orig-txt">' + (f.original || '') + '</div><div class="sug-txt">→ ' + (f.suggestion || '') + '</div>';
+              card.onclick = function () {
+                if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(f.suggestion || '').catch(function () {});
+                msg.textContent = '복사됨: ' + (f.suggestion || '');
+              };
+              boxes.appendChild(card);
+            });
+            ctx.clearRect(0, 0, c.width, c.height);
+            msg.textContent = '완료 (' + ((obj.findings && obj.findings.length) || 0) + '건 · ' + ((performance.now() - t0) / 1000).toFixed(1) + '초)';
+          })
+          .catch(function (e) { msg.textContent = '오류: ' + (e && e.message ? e.message : '실패'); })
+          .finally(function () { isScanning = false; });
+      };
+    })();
+  </script>
+</body>
+</html>
