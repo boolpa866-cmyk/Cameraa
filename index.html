@@ -4,23 +4,29 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="referrer" content="no-referrer" />
-  <title>생기부 문서 스캐너 v40</title>
+  <title>생기부 문서 스캐너 v41</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif; }
     body { background: #0f172a; color: #fff; height: 100vh; overflow: hidden; }
     video, img { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; z-index: 1; pointer-events: none; transform-origin: center center; }
     img { display: none; z-index: 2; }
 
+    /* A4 세로 덤검 가이드 */
     #a4Guide {
-      display: none; position: fixed; inset: 54px 12px 158px; z-index: 14; pointer-events: none;
-      border: 1.5px dashed rgba(56, 189, 248, 0.55); border-radius: 10px;
-      box-shadow: inset 0 0 0 9999px rgba(2, 6, 23, 0.22);
+      display: none; position: fixed; left: 50%; top: 56px; bottom: 162px;
+      width: min(92vw, calc((100vh - 218px) * 0.707));
+      transform: translateX(-50%);
+      z-index: 14; pointer-events: none;
+      border: 1.5px dashed rgba(56, 189, 248, 0.7); border-radius: 10px;
+      box-shadow: inset 0 0 0 9999px rgba(2, 6, 23, 0.25);
     }
-    #a4Guide::before, #a4Guide::after {
-      content: ""; position: absolute; left: 0; right: 0; border-top: 1px dashed rgba(148, 163, 184, 0.45);
+    #a4Guide .band-line {
+      position: absolute; left: 0; right: 0; border-top: 1px dashed rgba(148, 163, 184, 0.48);
     }
-    #a4Guide::before { top: 33.3%; }
-    #a4Guide::after { top: 66.6%; }
+    #a4Guide .band-tag {
+      position: absolute; right: 6px; top: -16px; font-size: 9.5px; color: #7dd3fc;
+      background: rgba(15, 23, 42, 0.85); padding: 1px 5px; border-radius: 4px;
+    }
 
     #focusRing {
       display: none; position: fixed; width: 78px; height: 78px;
@@ -122,7 +128,11 @@
   <div id="errBanner"></div>
   <video id="v" autoplay playsinline muted></video>
   <img id="p" alt="캡처" />
-  <div id="a4Guide"></div>
+  <div id="a4Guide">
+    <div class="band-line" style="top:25%;"><span class="band-tag">1구간</span></div>
+    <div class="band-line" style="top:50%;"><span class="band-tag">2구간</span></div>
+    <div class="band-line" style="top:75%;"><span class="band-tag">3구간</span></div>
+  </div>
   <div id="focusRing"></div>
   <div id="mask1" class="mask-box" style="top:110px; left:24px;">개인정보 가림막</div>
   <canvas id="c" style="display:none;"></canvas>
@@ -142,7 +152,7 @@
   </div>
 
   <header>
-    <div class="title-area"><span>생기부 스캐너</span><span class="ver">v40</span></div>
+    <div class="title-area"><span>생기부 스캐너</span><span class="ver">v41</span></div>
     <div class="row">
       <button type="button" class="sub" id="ocrBtn">텍스트</button>
       <button type="button" class="sub" id="helpBtn">사용법</button>
@@ -164,7 +174,7 @@
       <input type="range" id="focusSlider" min="0" max="100" value="50" />
       <button type="button" class="sub" id="refocusBtn">초점 재맞춤</button>
     </div>
-    <div id="msg">v40 A4 원샷 3단 병렬 검수 모드. 점선에 맞춰 한 번에 스캔하세요.</div>
+    <div id="msg">v41 세로 A4 덤검 최적화 모드. 4구간 병렬로 생기부 규칙을 검수합니다.</div>
     <div class="row">
       <button type="button" style="flex:1;" id="scanBtn">문서 스캔</button>
       <button type="button" class="sub" id="retakeBtn">다시 찍기</button>
@@ -235,7 +245,7 @@
         s.getTracks().forEach(function (t) { try { t.stop(); } catch (_) {} });
       }
       function getKey() {
-        try { return (sessionStorage.getItem('gemini_key_v40') || localStorage.getItem('gemini_api_key') || '').trim(); }
+        try { return (sessionStorage.getItem('gemini_key_v41') || localStorage.getItem('gemini_api_key') || '').trim(); }
         catch (_) { return ''; }
       }
       function loadCustomRules() {
@@ -288,9 +298,9 @@
           return new Promise(function (resolve) {
             var done = false;
             function finish() { if (!done) { done = true; resolve(); } }
-            setTimeout(finish, 550);
+            setTimeout(finish, 500);
             if (typeof v.requestVideoFrameCallback === 'function') {
-              setTimeout(function () { try { v.requestVideoFrameCallback(finish); } catch (_) { finish(); } }, 250);
+              setTimeout(function () { try { v.requestVideoFrameCallback(finish); } catch (_) { finish(); } }, 220);
             }
           });
         });
@@ -314,29 +324,26 @@
         return hiContrastMode ? 'grayscale(1) contrast(1.35) brightness(1.05)' : 'none';
       }
 
-      // A4를 겹침(overlap) 포함 3단 타일로 분할해 해상도 손실 최소화
-      function buildA4Tiles(sourceCanvas) {
+      // 세로 A4 덤검용 4구간 겹침 타일링
+      function buildA4PortraitTiles(sourceCanvas) {
         var w = sourceCanvas.width, h = sourceCanvas.height;
         var bands = [
-          { idx: 0, start: 0, end: Math.min(h, Math.round(h * 0.40)), yMin: 120, yMax: 380 },
-          { idx: 1, start: Math.max(0, Math.round(h * 0.31)), end: Math.min(h, Math.round(h * 0.70)), yMin: 360, yMax: 650 },
-          { idx: 2, start: Math.max(0, Math.round(h * 0.60)), end: h, yMin: 630, yMax: 900 }
+          { idx: 0, start: 0, end: Math.min(h, Math.round(h * 0.31)), yMin: 120, yMax: 330 },
+          { idx: 1, start: Math.max(0, Math.round(h * 0.24)), end: Math.min(h, Math.round(h * 0.55)), yMin: 310, yMax: 540 },
+          { idx: 2, start: Math.max(0, Math.round(h * 0.48)), end: Math.min(h, Math.round(h * 0.79)), yMin: 520, yMax: 750 },
+          { idx: 3, start: Math.max(0, Math.round(h * 0.71)), end: h, yMin: 730, yMax: 920 }
         ];
         return bands.map(function (b) {
           var bh = Math.max(1, b.end - b.start);
           var outW = Math.min(2048, w);
           var outH = Math.max(1, Math.round(outW * (bh / w)));
-          tileCanvas.width = outW;
-          tileCanvas.height = outH;
+          tileCanvas.width = outW; tileCanvas.height = outH;
           tileCtx.save();
-          tileCtx.imageSmoothingEnabled = true;
-          tileCtx.imageSmoothingQuality = 'high';
+          tileCtx.imageSmoothingEnabled = true; tileCtx.imageSmoothingQuality = 'high';
           tileCtx.drawImage(sourceCanvas, 0, b.start, w, bh, 0, 0, outW, outH);
           tileCtx.restore();
           return {
-            idx: b.idx,
-            yMin: b.yMin,
-            yMax: b.yMax,
+            idx: b.idx, yMin: b.yMin, yMax: b.yMax,
             base64: tileCanvas.toDataURL('image/jpeg', 0.92).split(',')[1]
           };
         });
@@ -358,21 +365,21 @@
           });
       }
 
-      function reviewTileDirect(modelName, key, tile, ruleBlock) {
+      function reviewPortraitTile(modelName, key, tile, ruleBlock) {
         var prompt =
           ruleBlock +
-          '당신은 중·고등학교 학교생활기록부(NEIS) 기재요령 및 교열 전문가입니다.\n' +
-          '이 이미지는 A4 한 장의 ' + (tile.idx + 1) + '/3 구역입니다. 별도 OCR 요약 없이 화면의 글자·공백·마침표를 직접 보고 실제 수정이 필요한 항목만 JSON으로 반환하세요.\n' +
+          '당신은 대한민국 중·고등학교 학교생활기록부(NEIS) 기재요령 검수 전문가입니다.\n' +
+          '세로 A4 덤검의 ' + (tile.idx + 1) + '/4 구간입니다. 학생별·행별 기재 규칙 위반과 교열 오류를 놓치지 말고 JSON으로 반환하세요.\n' +
           '검수 항목(type):\n' +
-          '- restricted_term: 사교육, 교외대회, 공인어학성적, 특정 학원/교재/브랜드/상호 노출\n' +
-          '- subjectivity: 과장·미화 수식, 서열화·비교, 근거 없는 단정\n' +
-          '- tense_consistency: 미래 예측, 감상문식 서술, 시점 불일치\n' +
-          '- context_error: 주술 불일치, 조사/어미 호응 오류, 중복·군더더기\n' +
-          '- spelling: 맞춤법·오탈자\n' +
+          '- future_tense: 미래 예측·기대 표현(~할 것으로 기대됨, ~될 것임) → 현재 사실 중심 서술로 교정\n' +
+          '- restricted_term: 사교육·학원명·교외대회·공인어학성적·특정 교재/브랜드/상호 노출\n' +
+          '- subjectivity: 과장·단정·서열화(탁월한, 최고의, 완벽한 등)\n' +
+          '- context_error: 주술 불일치, 중복 서술, 문맥 어색함\n' +
+          '- spelling: 맞춤법·오탈자·조사/어미 호응\n' +
           '- double_space: 두 칸 이상 띄어쓰기\n' +
-          '- missing_period: 문맥상 마침표가 빠진 서술문\n' +
+          '- missing_period: 문맥상 빠진 마침표\n' +
           '원문과 실질적으로 같은 수정안은 제외하세요.\n' +
-          '출력: {"findings":[{"type":"restricted_term|subjectivity|tense_consistency|context_error|spelling|double_space|missing_period","original":"원문","suggestion":"교정안","reason":"25자 내외 근거","start_x":220,"start_y":500}]}';
+          '출력: {"findings":[{"type":"future_tense|restricted_term|subjectivity|context_error|spelling|double_space|missing_period","original":"원문","suggestion":"교정안","reason":"25자 내외 근거","start_x":200,"start_y":500}]}';
 
         return fetch('https://generativelanguage.googleapis.com/v1beta/' + modelName + ':generateContent?key=' + encodeURIComponent(key), {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, referrerPolicy: 'no-referrer',
@@ -389,8 +396,7 @@
             return list.map(function (f) {
               var localY = Number(f.start_y);
               var normLocalY = Number.isFinite(localY) ? Math.max(0, Math.min(1000, localY)) / 1000 : 0.5;
-              var mappedY = tile.yMin + normLocalY * (tile.yMax - tile.yMin);
-              return Object.assign({}, f, { start_y: Math.round(mappedY) });
+              return Object.assign({}, f, { start_y: Math.round(tile.yMin + normLocalY * (tile.yMax - tile.yMin)) });
             });
           })
           .catch(function () { return []; });
@@ -441,16 +447,15 @@
 
       function classifyBadge(type) {
         var map = {
+          future_tense: { text: '시제·예측', color: '#60a5fa', bg: 'rgba(96,165,250,0.22)' },
           restricted_term: { text: '기재제한', color: '#f43f5e', bg: 'rgba(244,63,94,0.22)' },
           subjectivity: { text: '객관성·과장', color: '#c084fc', bg: 'rgba(192,132,252,0.22)' },
-          tense_consistency: { text: '시제·서술', color: '#60a5fa', bg: 'rgba(96,165,250,0.22)' },
           context_error: { text: '문맥·중복', color: '#38bdf8', bg: 'rgba(56,189,248,0.22)' },
           missing_period: { text: '마침표 누락', color: '#eab308', bg: 'rgba(234,179,8,0.22)' },
           double_space: { text: '두 칸 뜀', color: '#f97316', bg: 'rgba(249,115,22,0.22)' },
-          punctuation: { text: '구두점', color: '#facc15', bg: 'rgba(250,204,21,0.22)' },
-          typo: { text: '오탈자', color: '#ef4444', bg: 'rgba(239,68,68,0.22)' }
+          spelling: { text: '맞춤법·오탈자', color: '#34d399', bg: 'rgba(52,211,153,0.22)' }
         };
-        return map[type] || { text: '맞춤법·교정', color: '#34d399', bg: 'rgba(52,211,153,0.22)' };
+        return map[type] || { text: '검수 항목', color: '#38bdf8', bg: 'rgba(56,189,248,0.22)' };
       }
 
       function filterAndDedupe(rawList) {
@@ -460,8 +465,6 @@
           if (!f) return;
           var o = normText(f.original), s = normText(f.suggestion);
           if (!o || !s || o === s) return;
-          var oNoDot = o.replace(/[.]+$/g, ''), sNoDot = s.replace(/[.]+$/g, '');
-          if (f.type !== 'missing_period' && f.type !== 'punctuation' && oNoDot === sNoDot) return;
           var blocked = rules.some(function (r) {
             return r.orig && r.orig === o.replace(/\s+/g, '').toLowerCase() && (!r.sug || r.sug === s.replace(/\s+/g, '').toLowerCase());
           });
@@ -471,7 +474,7 @@
           seen[key] = true;
           out.push(f);
         });
-        return out.slice(0, 12);
+        return out.slice(0, 14);
       }
 
       function renderFindings(list) {
@@ -529,7 +532,6 @@
         applyFocus(lastFocusPt.x, lastFocusPt.y, 'manual');
       };
 
-      // 온디맨드 OCR: 기본 스캔 흐름과 분리해 필요할 때만 추출
       document.getElementById('ocrBtn').onclick = function () {
         if (lastExtractedText) {
           ocrTextView.textContent = lastExtractedText;
@@ -570,7 +572,7 @@
       document.getElementById('closeBtn').onclick = function () { document.getElementById('modal').style.display = 'none'; };
       document.getElementById('saveBtn').onclick = function () {
         var val = document.getElementById('keyInp').value.trim();
-        try { sessionStorage.setItem('gemini_key_v40', val); localStorage.setItem('gemini_api_key', val); } catch (_) {}
+        try { sessionStorage.setItem('gemini_key_v41', val); localStorage.setItem('gemini_api_key', val); } catch (_) {}
         cachedModelName = ''; document.getElementById('modal').style.display = 'none';
         msg.textContent = 'API 키 저장됨';
       };
@@ -602,7 +604,7 @@
       document.getElementById('camBtn').onclick = function () {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { msg.textContent = '카메라 API 미지원'; return; }
         var prev = stream;
-        msg.textContent = 'A4 스캔용 고해상도 카메라 연결 중...';
+        msg.textContent = '세로 A4 덤검용 카메라 연결 중...';
         navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 }, focusMode: { ideal: 'continuous' } }, audio: false })
           .catch(function () { return navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1440 } }, audio: false }); })
           .catch(function () { return navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }); })
@@ -616,7 +618,7 @@
           })
           .then(function () {
             applyFocus(0.5, 0.5, 'continuous'); applyZoom(currentZoom);
-            msg.textContent = '카메라 켜짐 (' + (v.videoWidth || 0) + 'x' + (v.videoHeight || 0) + ') · 점선에 A4를 맞추세요.';
+            msg.textContent = '카메라 켜짐 (' + (v.videoWidth || 0) + 'x' + (v.videoHeight || 0) + ') · 세로 A4 가이드에 맞추세요.';
           })
           .catch(function (e) { msg.textContent = '카메라 오류: ' + (e && e.name ? e.name : '연결 실패'); });
       };
@@ -633,7 +635,7 @@
         var capturePromise = frozen
           ? Promise.resolve()
           : (function () {
-              msg.textContent = '초점 고정 후 A4 캡처 중...';
+              msg.textContent = '초점 고정 후 세로 A4 캡처 중...';
               return waitForFocusAndFrame().then(function () {
                 var vw = v.videoWidth, vh = v.videoHeight;
                 var hwZoom = !!(track && caps.zoom && Number(caps.zoom.max) > (Number(caps.zoom.min) || 1));
@@ -665,13 +667,12 @@
             p.onerror = function () { resolve(); };
           });
         }).then(function () {
-          msg.textContent = 'A4 3단 병렬 검수 중...';
+          msg.textContent = '세로 A4 4구간 병렬 검수 중...';
           var workCanvas = document.createElement('canvas');
           workCanvas.width = p.naturalWidth || c.width;
           workCanvas.height = p.naturalHeight || c.height;
-          var wCtx = workCanvas.getContext('2d');
-          wCtx.drawImage(p, 0, 0);
-          var tiles = buildA4Tiles(workCanvas);
+          workCanvas.getContext('2d').drawImage(p, 0, 0);
+          var tiles = buildA4PortraitTiles(workCanvas);
 
           var customRules = loadCustomRules();
           var ruleBlock = customRules.length
@@ -680,7 +681,7 @@
 
           return resolveModel(k).then(function (modelName) {
             return Promise.all(tiles.map(function (tile) {
-              return reviewTileDirect(modelName, k, tile, ruleBlock);
+              return reviewPortraitTile(modelName, k, tile, ruleBlock);
             }));
           });
         })
@@ -689,7 +690,7 @@
             var finalFindings = filterAndDedupe(flat);
             renderFindings(finalFindings);
             ctx.clearRect(0, 0, c.width, c.height);
-            msg.textContent = 'A4 검수 완료 (' + finalFindings.length + '건 · ' + ((performance.now() - t0) / 1000).toFixed(1) + '초)';
+            msg.textContent = 'A4 덤검 완료 (' + finalFindings.length + '건 · ' + ((performance.now() - t0) / 1000).toFixed(1) + '초)';
           })
           .catch(function (e) { showErr(e && e.message ? e.message : '스캔 실패'); msg.textContent = '스캔 실패'; })
           .finally(function () { isScanning = false; scanBtn.disabled = false; });
