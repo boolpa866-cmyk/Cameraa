@@ -1,45 +1,39 @@
-function stopStreamOnly(targetStream) {
-  if (!targetStream) return;
-  targetStream.getTracks().forEach(function (t) {
-    try { t.stop(); } catch (_) {}
-  });
-}
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="referrer" content="no-referrer" />
+  <title>생기부 문서 스캐너 v32</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif; }
+    body { background: #0f172a; color: #fff; height: 100vh; overflow: hidden; }
+    video, img { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1; pointer-events: none; }
+    img { display: none; z-index: 2; }
 
-function openCam() {
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    msg.textContent = '이 브라우저는 카메라를 지원하지 않습니다.';
-    return;
-  }
-  var prevStream = stream;
-  msg.textContent = '카메라 연결 시도...';
+    #errBanner {
+      display: none; position: fixed; top: 54px; left: 10px; right: 10px; z-index: 90;
+      background: #7f1d1d; color: #fecaca; border: 1px solid #f87171;
+      border-radius: 8px; padding: 8px 10px; font-size: 11.5px; word-break: break-word;
+    }
 
-  var constraints = {
-    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
-    audio: false
-  };
+    #focusRing {
+      display: none; position: fixed; width: 70px; height: 70px;
+      border: 2px solid #facc15; border-radius: 50%; transform: translate(-50%, -50%);
+      pointer-events: none; z-index: 15;
+    }
 
-  navigator.mediaDevices.getUserMedia(constraints)
-    .catch(function () { return navigator.mediaDevices.getUserMedia({ video: true, audio: false }); })
-    .then(function (s) {
-      stopStreamOnly(prevStream);
-      stream = s;
-      track = s.getVideoTracks()[0] || null;
-      caps = track && typeof track.getCapabilities === 'function' ? track.getCapabilities() : {};
-      v.srcObject = null;
-      v.srcObject = s;
-      v.style.display = 'block';
-      clearCanvasAndPhoto();
-      frozen = false;
-      return v.play().catch(function () {});
-    })
-    .then(function () {
-      msg.textContent = '카메라 켜짐. 문서를 비추고 [문서 스캔]을 누르세요.';
-      setTimeout(function () {
-        setFocusPoint(lastPt.x, lastPt.y);
-        setZoom(currentZoom);
-      }, 180);
-    })
-    .catch(function (e) {
-      msg.textContent = '카메라 오류: ' + (e && e.name ? e.name : '연결 실패');
-    });
-}
+    .mask-box {
+      display: none; position: fixed; z-index: 22;
+      width: 140px; height: 42px;
+      background: rgba(15, 23, 42, 0.96); border: 1.5px solid #38bdf8; border-radius: 6px;
+      color: #e2e8f0; font-size: 11px; font-weight: 700;
+      align-items: center; justify-content: center; touch-action: none;
+    }
+
+    header {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 50;
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 10px; background: rgba(15, 23, 42, 0.96); gap: 4px;
+    }
+    .title-area { display: flex; align-items: center; gap: 5px; font-weight: 700; font-size
