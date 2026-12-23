@@ -4,11 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="referrer" content="no-referrer" />
-  <title>생기부 문서 스캐너 v37</title>
+  <title>생기부 문서 스캐너 v38</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif; }
     body { background: #0f172a; color: #fff; height: 100vh; overflow: hidden; }
-    video, img { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1; pointer-events: none; transform-origin: center center; }
+    video, img { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; z-index: 1; pointer-events: none; transform-origin: center center; }
     img { display: none; z-index: 2; }
 
     #focusRing {
@@ -29,12 +29,12 @@
 
     #ocrDrawer {
       display: none; position: fixed; top: 54px; right: 10px; z-index: 55;
-      width: min(320px, calc(100vw - 20px)); max-height: 220px;
-      background: rgba(15, 23, 42, 0.96); border: 1px solid #38bdf8;
+      width: min(340px, calc(100vw - 20px)); max-height: 240px;
+      background: rgba(15, 23, 42, 0.97); border: 1px solid #38bdf8;
       border-radius: 10px; padding: 10px; overflow-y: auto; font-size: 11.5px;
-      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.6);
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.65);
     }
-    #ocrDrawer pre { white-space: pre-wrap; word-break: break-word; color: #e2e8f0; line-height: 1.45; margin-top: 6px; font-family: inherit; }
+    #ocrDrawer pre { white-space: pre-wrap; word-break: break-word; color: #e2e8f0; line-height: 1.5; margin-top: 6px; font-family: inherit; }
 
     .mask-box {
       display: none; position: fixed; z-index: 24;
@@ -83,7 +83,7 @@
       pointer-events: none;
     }
     .card {
-      position: fixed; width: 246px; background: rgba(15, 23, 42, 0.97);
+      position: fixed; width: 250px; background: rgba(15, 23, 42, 0.97);
       border: 1.5px solid #38bdf8; border-radius: 10px; padding: 8px 10px;
       font-size: 12px; line-height: 1.38; pointer-events: auto;
       touch-action: none; -ms-touch-action: none;
@@ -129,7 +129,7 @@
   </div>
 
   <header>
-    <div class="title-area"><span>생기부 스캐너</span><span class="ver">v37</span></div>
+    <div class="title-area"><span>생기부 스캐너</span><span class="ver">v38</span></div>
     <div class="row">
       <button type="button" class="sub" id="ocrBtn">텍스트</button>
       <button type="button" class="sub" id="helpBtn">사용법</button>
@@ -144,14 +144,14 @@
     <div class="ctrl-bar zoom">
       <span class="ctrl-label" id="zoomLabel">확대 1.0x</span>
       <input type="range" id="zoomSlider" min="10" max="30" value="10" />
-      <button type="button" class="sub" id="docModeBtn">문서모드 OFF</button>
+      <button type="button" class="sub" id="docModeBtn">원본색상</button>
     </div>
     <div class="ctrl-bar">
       <span class="ctrl-label" id="focusLabel">초점 자동</span>
       <input type="range" id="focusSlider" min="0" max="100" value="50" />
       <button type="button" class="sub" id="refocusBtn">초점 재맞춤</button>
     </div>
-    <div id="msg">v37 초점 촬영 → 텍스트 변환 → 문장 검토 모드입니다.</div>
+    <div id="msg">v38 원본비율·마침표 정밀검출 모드. 3~5줄만 가로로 꽉 차게 찍으세요.</div>
     <div class="row">
       <button type="button" style="flex:1;" id="scanBtn">문서 스캔</button>
       <button type="button" class="sub" id="retakeBtn">다시 찍기</button>
@@ -215,7 +215,7 @@
       var lastFocusPt = { x: 0.5, y: 0.5 };
       var manualFocusPct = null;
       var currentZoom = 1.0;
-      var docMode = false;
+      var hiContrastMode = false;
       var frozen = false;
       var cachedModelName = '';
       var isScanning = false;
@@ -228,7 +228,7 @@
       }
 
       function getKey() {
-        try { return (sessionStorage.getItem('gemini_key_v37') || localStorage.getItem('gemini_api_key') || '').trim(); }
+        try { return (sessionStorage.getItem('gemini_key_v38') || localStorage.getItem('gemini_api_key') || '').trim(); }
         catch (_) { return ''; }
       }
 
@@ -268,9 +268,7 @@
           if (modes.indexOf('continuous') !== -1) adv.push({ focusMode: 'continuous' });
           else if (modes.indexOf('single-shot') !== -1) adv.push({ focusMode: 'single-shot' });
         }
-        if (caps.pointsOfInterest) {
-          adv.push({ pointsOfInterest: [{ x: lastFocusPt.x, y: lastFocusPt.y }] });
-        }
+        if (caps.pointsOfInterest) adv.push({ pointsOfInterest: [{ x: lastFocusPt.x, y: lastFocusPt.y }] });
         if (manualFocusPct !== null && caps.focusDistance) {
           var minD = Number(caps.focusDistance.min);
           var maxD = Number(caps.focusDistance.max);
@@ -291,16 +289,10 @@
         return focusPromise.then(function () {
           return new Promise(function (resolve) {
             var done = false;
-            function finish() {
-              if (done) return;
-              done = true;
-              resolve();
-            }
-            setTimeout(finish, 700);
+            function finish() { if (!done) { done = true; resolve(); } }
+            setTimeout(finish, 650);
             if (typeof v.requestVideoFrameCallback === 'function') {
-              setTimeout(function () {
-                try { v.requestVideoFrameCallback(finish); } catch (_) { finish(); }
-              }, 350);
+              setTimeout(function () { try { v.requestVideoFrameCallback(finish); } catch (_) { finish(); } }, 300);
             }
           });
         });
@@ -323,18 +315,16 @@
       }
 
       function getCaptureFilter() {
-        return docMode ? 'grayscale(1) contrast(1.65) brightness(1.08)' : 'contrast(1.32) brightness(1.05)';
+        return hiContrastMode ? 'grayscale(1) contrast(1.35) brightness(1.05)' : 'none';
       }
 
       function redrawLines() {
         svg.innerHTML = '';
         items.forEach(function (it) {
           var r = it.el.getBoundingClientRect();
-          var x1 = r.left + r.width / 2;
-          var y1 = r.top + r.height / 2;
           var line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-          line.setAttribute('x1', x1);
-          line.setAttribute('y1', y1);
+          line.setAttribute('x1', r.left + r.width / 2);
+          line.setAttribute('y1', r.top + r.height / 2);
           line.setAttribute('x2', it.dotX);
           line.setAttribute('y2', it.dotY);
           line.setAttribute('stroke', it.color);
@@ -345,26 +335,16 @@
       }
 
       function attachCardDrag(card, suggestion) {
-        var dragging = false;
-        var moved = false;
-        var startX = 0, startY = 0, offsetX = 0, offsetY = 0;
-
+        var dragging = false, moved = false, startX = 0, startY = 0, offsetX = 0, offsetY = 0;
         card.addEventListener('pointerdown', function (e) {
-          e.preventDefault();
-          e.stopPropagation();
-          dragging = true;
-          moved = false;
+          e.preventDefault(); e.stopPropagation();
+          dragging = true; moved = false;
           var rect = card.getBoundingClientRect();
-          startX = e.clientX;
-          startY = e.clientY;
-          offsetX = e.clientX - rect.left;
-          offsetY = e.clientY - rect.top;
+          startX = e.clientX; startY = e.clientY;
+          offsetX = e.clientX - rect.left; offsetY = e.clientY - rect.top;
           card.classList.add('dragging');
-          if (typeof card.setPointerCapture === 'function') {
-            try { card.setPointerCapture(e.pointerId); } catch (_) {}
-          }
+          if (typeof card.setPointerCapture === 'function') { try { card.setPointerCapture(e.pointerId); } catch (_) {} }
         });
-
         card.addEventListener('pointermove', function (e) {
           if (!dragging) return;
           if (Math.hypot(e.clientX - startX, e.clientY - startY) > 6) moved = true;
@@ -374,22 +354,15 @@
           card.style.top = Math.max(58, Math.min(maxY, e.clientY - offsetY)) + 'px';
           redrawLines();
         });
-
         function endDrag(e) {
           if (!dragging) return;
-          dragging = false;
-          card.classList.remove('dragging');
-          if (typeof card.releasePointerCapture === 'function') {
-            try { card.releasePointerCapture(e.pointerId); } catch (_) {}
-          }
+          dragging = false; card.classList.remove('dragging');
+          if (typeof card.releasePointerCapture === 'function') { try { card.releasePointerCapture(e.pointerId); } catch (_) {} }
           if (!moved && suggestion) {
-            if (navigator.clipboard && navigator.clipboard.writeText) {
-              navigator.clipboard.writeText(suggestion).catch(function () {});
-            }
+            if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(suggestion).catch(function () {});
             msg.textContent = '복사됨: ' + suggestion;
           }
         }
-
         card.addEventListener('pointerup', endDrag);
         card.addEventListener('pointercancel', endDrag);
       }
@@ -401,53 +374,41 @@
         return { text: '오탈자·표기', color: '#38bdf8', bg: 'rgba(56,189,248,0.22)' };
       }
 
-      // 변환된 텍스트 기반 로컬 1차 검사(두 칸 띄어쓰기·마침표 공백/중복/누락)
       function inspectTextLocally(lines) {
-        var findings = [];
-        var seen = {};
+        var findings = [], seen = {};
         function push(type, orig, sug, reason, y) {
           var key = type + '|' + orig + '|' + sug;
           if (seen[key]) return;
           seen[key] = true;
-          findings.push({ type: type, original: orig, suggestion: sug, reason: reason, start_x: 180, start_y: y });
+          findings.push({ type: type, original: orig, suggestion: sug, reason: reason, start_x: 160, start_y: y });
         }
-
         (Array.isArray(lines) ? lines : []).forEach(function (raw, idx) {
           var line = String(raw || '');
           var trimmed = line.trim();
           if (!trimmed) return;
           var y = Math.min(820, Math.max(180, Math.round(((idx + 0.5) / Math.max(1, lines.length)) * 620) + 180));
-
           var sp = line.match(/[^\s]{0,8}[ ]{2,}[^\s]{0,8}/);
           if (sp) push('double_space', sp[0], sp[0].replace(/[ ]{2,}/g, ' '), '두 칸 이상 띄어쓰기', y);
-
           var pd = line.match(/[^\s]{0,8}(?:\s+\.+|\.{2,})[^\s]{0,6}/);
           if (pd) push('punctuation', pd[0], pd[0].replace(/\s+\./g, '.').replace(/\.{2,}/g, '.'), '마침표 공백·중복 오류', y);
-
-          if (trimmed.length >= 15 && !/[.!?…)"'」』\]】]$/.test(trimmed) && !/^(표|그림|참고|주의)\s*\d*/.test(trimmed)) {
-            push('missing_period', trimmed, trimmed + '.', '문장 끝 마침표 누락', y);
+          if (trimmed.length >= 10 && /[가-힣A-Za-z0-9]$/.test(trimmed) && !/^(표|그림|참고|주의)\s*\d*/.test(trimmed)) {
+            push('missing_period', trimmed, trimmed + '.', '문장 끝 마침표 누락 의심', y);
           }
         });
         return findings;
       }
 
       function renderFindings(list) {
-        boxes.innerHTML = '';
-        svg.innerHTML = '';
-        items = [];
-
-        (Array.isArray(list) ? list : []).slice(0, 6).forEach(function (f, i) {
-          var sx = Number(f.start_x);
-          var sy = Number(f.start_y);
-          var dotX = ((Number.isFinite(sx) ? sx : 240) / 1000) * window.innerWidth;
+        boxes.innerHTML = ''; svg.innerHTML = ''; items = [];
+        (Array.isArray(list) ? list : []).slice(0, 8).forEach(function (f, i) {
+          var sx = Number(f.start_x), sy = Number(f.start_y);
+          var dotX = ((Number.isFinite(sx) ? sx : 220) / 1000) * window.innerWidth;
           var dotY = ((Number.isFinite(sy) ? sy : 400) / 1000) * window.innerHeight;
           var badge = classifyBadge(f.type);
 
           var dot = document.createElement('div');
           dot.className = 'start-dot';
-          dot.style.left = dotX + 'px';
-          dot.style.top = dotY + 'px';
-          dot.style.background = badge.color;
+          dot.style.left = dotX + 'px'; dot.style.top = dotY + 'px'; dot.style.background = badge.color;
           boxes.appendChild(dot);
 
           var suggestion = String(f.suggestion || '').trim();
@@ -455,13 +416,9 @@
           var card = document.createElement('div');
           card.className = 'card';
           card.style.borderColor = badge.color;
-          card.style.left = '14px';
-          card.style.top = (72 + i * 122) + 'px';
+          card.style.left = '14px'; card.style.top = (72 + i * 116) + 'px';
           card.innerHTML =
-            '<div class="card-top">' +
-              '<span class="badge" style="color:' + badge.color + ';background:' + badge.bg + ';">' + badge.text + '</span>' +
-              '<span class="copy-pill">탭 복사</span>' +
-            '</div>' +
+            '<div class="card-top"><span class="badge" style="color:' + badge.color + ';background:' + badge.bg + ';">' + badge.text + '</span><span class="copy-pill">탭 복사</span></div>' +
             '<div class="orig-txt">' + (f.original || '') + '</div>' +
             '<div class="sug-txt">→ ' + suggestion + '</div>' +
             '<div class="reason-txt">판별: ' + reason + '</div>';
@@ -470,39 +427,29 @@
           boxes.appendChild(card);
           items.push({ el: card, dotX: dotX, dotY: dotY, color: badge.color });
         });
-
         redrawLines();
       }
 
       document.body.addEventListener('click', function (e) {
         if (frozen || !track) return;
         if (e.target.closest('header, footer, .modal-backdrop, .card, .mask-box, #ocrDrawer')) return;
-        var nx = e.clientX / window.innerWidth;
-        var ny = e.clientY / window.innerHeight;
-        manualFocusPct = null;
-        focusLabel.textContent = '초점 자동';
+        manualFocusPct = null; focusLabel.textContent = '초점 자동';
         showFocusRing(e.clientX, e.clientY);
-        applyFocus(nx, ny, 'single-shot').then(function () {
-          setTimeout(function () { applyFocus(nx, ny, 'continuous'); }, 600);
-        });
+        applyFocus(e.clientX / window.innerWidth, e.clientY / window.innerHeight, 'single-shot');
         msg.textContent = '선택한 위치에 초점을 맞췄습니다.';
       });
 
       document.getElementById('refocusBtn').onclick = function () {
         if (!track) { msg.textContent = '먼저 [카메라]를 켜세요.'; return; }
-        manualFocusPct = null;
-        focusLabel.textContent = '초점 자동';
+        manualFocusPct = null; focusLabel.textContent = '초점 자동';
         showFocusRing(window.innerWidth * lastFocusPt.x, window.innerHeight * lastFocusPt.y);
-        applyFocus(lastFocusPt.x, lastFocusPt.y, 'single-shot').then(function () {
-          setTimeout(function () { applyFocus(lastFocusPt.x, lastFocusPt.y, 'continuous'); }, 600);
-        });
+        applyFocus(lastFocusPt.x, lastFocusPt.y, 'single-shot');
         msg.textContent = '초점을 다시 맞추는 중입니다.';
       };
 
       focusSlider.oninput = function () {
-        var pct = Number(this.value);
-        manualFocusPct = pct;
-        focusLabel.textContent = '초점 ' + pct + '%';
+        manualFocusPct = Number(this.value);
+        focusLabel.textContent = '초점 ' + manualFocusPct + '%';
         applyFocus(lastFocusPt.x, lastFocusPt.y, 'manual');
       };
 
@@ -512,7 +459,6 @@
         ocrDrawer.style.display = (ocrDrawer.style.display === 'block') ? 'none' : 'block';
       };
       document.getElementById('closeOcrBtn').onclick = function () { ocrDrawer.style.display = 'none'; };
-
       document.getElementById('helpBtn').onclick = function () { document.getElementById('helpModal').style.display = 'flex'; };
       document.getElementById('closeHelpBtn').onclick = function () { document.getElementById('helpModal').style.display = 'none'; };
       document.getElementById('apiBtn').onclick = function () {
@@ -522,18 +468,17 @@
       document.getElementById('closeBtn').onclick = function () { document.getElementById('modal').style.display = 'none'; };
       document.getElementById('saveBtn').onclick = function () {
         var val = document.getElementById('keyInp').value.trim();
-        try { sessionStorage.setItem('gemini_key_v37', val); localStorage.setItem('gemini_api_key', val); } catch (_) {}
-        cachedModelName = '';
-        document.getElementById('modal').style.display = 'none';
+        try { sessionStorage.setItem('gemini_key_v38', val); localStorage.setItem('gemini_api_key', val); } catch (_) {}
+        cachedModelName = ''; document.getElementById('modal').style.display = 'none';
         msg.textContent = 'API 키 저장됨';
       };
       document.getElementById('maskBtn').onclick = function () {
         maskBox.style.display = (maskBox.style.display === 'flex') ? 'none' : 'flex';
       };
       docModeBtn.onclick = function () {
-        docMode = !docMode;
-        docModeBtn.textContent = docMode ? '문서모드 ON' : '문서모드 OFF';
-        v.style.filter = docMode ? 'grayscale(1) contrast(1.25)' : 'none';
+        hiContrastMode = !hiContrastMode;
+        docModeBtn.textContent = hiContrastMode ? '고대비 ON' : '원본색상';
+        v.style.filter = getCaptureFilter();
       };
       zoomSlider.oninput = function () { applyZoom(Number(this.value) / 10); };
       document.getElementById('wipeBtn').onclick = function () {
@@ -546,16 +491,13 @@
         p.removeAttribute('src'); p.style.display = 'none'; v.style.display = 'block';
         boxes.innerHTML = ''; svg.innerHTML = ''; items = []; frozen = false;
         if (v.srcObject) v.play().catch(function () {});
-        manualFocusPct = null;
-        focusLabel.textContent = '초점 자동';
+        manualFocusPct = null; focusLabel.textContent = '초점 자동';
         applyFocus(lastFocusPt.x, lastFocusPt.y, 'continuous');
         msg.textContent = '다시 찍기 준비 완료';
       };
 
       document.getElementById('camBtn').onclick = function () {
-        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          msg.textContent = '카메라 API 미지원'; return;
-        }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { msg.textContent = '카메라 API 미지원'; return; }
         var prev = stream;
         msg.textContent = '고해상도 카메라 연결 시도...';
         navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 }, focusMode: { ideal: 'continuous' } }, audio: false })
@@ -563,16 +505,14 @@
           .catch(function () { return navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }); })
           .catch(function () { return navigator.mediaDevices.getUserMedia({ video: true, audio: false }); })
           .then(function (s) {
-            stopStreamOnly(prev);
-            stream = s;
+            stopStreamOnly(prev); stream = s;
             track = s.getVideoTracks()[0] || null;
             caps = track && typeof track.getCapabilities === 'function' ? track.getCapabilities() : {};
             v.srcObject = s; v.style.display = 'block'; p.style.display = 'none'; frozen = false;
             return v.play().catch(function () {});
           })
           .then(function () {
-            applyFocus(0.5, 0.5, 'continuous');
-            applyZoom(currentZoom);
+            applyFocus(0.5, 0.5, 'continuous'); applyZoom(currentZoom);
             msg.textContent = '카메라 켜짐 (' + (v.videoWidth || 0) + 'x' + (v.videoHeight || 0) + ')';
           })
           .catch(function (e) { msg.textContent = '카메라 오류: ' + (e && e.name ? e.name : '연결 실패'); });
@@ -584,8 +524,7 @@
         if (!k) { msg.textContent = '[API]에서 키를 저장하세요.'; return; }
         if (!frozen && !v.videoWidth) { msg.textContent = '먼저 [카메라]를 누르세요.'; return; }
 
-        isScanning = true;
-        scanBtn.disabled = true;
+        isScanning = true; scanBtn.disabled = true;
         var t0 = performance.now();
 
         var captureStep = frozen
@@ -601,32 +540,24 @@
                 var scale = Math.max(sw, sh) > 2560 ? 2560 / Math.max(sw, sh) : 1;
                 c.width = Math.round(sw * scale); c.height = Math.round(sh * scale);
                 ctx.save();
-                ctx.imageSmoothingEnabled = true;
-                ctx.imageSmoothingQuality = 'high';
+                ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
                 ctx.filter = getCaptureFilter();
                 ctx.drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
                 if (maskBox.style.display === 'flex') {
                   var mr = maskBox.getBoundingClientRect();
                   ctx.fillStyle = '#0f172a';
-                  ctx.fillRect(
-                    (mr.left / window.innerWidth) * c.width,
-                    (mr.top / window.innerHeight) * c.height,
-                    (mr.width / window.innerWidth) * c.width,
-                    (mr.height / window.innerHeight) * c.height
-                  );
+                  ctx.fillRect((mr.left / window.innerWidth) * c.width, (mr.top / window.innerHeight) * c.height, (mr.width / window.innerWidth) * c.width, (mr.height / window.innerHeight) * c.height);
                 }
                 ctx.restore();
-                var url = c.toDataURL('image/jpeg', 0.94);
+                var url = c.toDataURL('image/jpeg', 0.97);
                 p.src = url; p.style.display = 'block'; v.style.display = 'none'; frozen = true;
                 return url.split(',')[1];
               });
             })();
 
-        var activeModel = '';
-        var extractedLines = [];
-
+        var activeModel = '', extractedLines = [];
         captureStep.then(function (b64) {
-          msg.textContent = '1/2 사진 → 텍스트 변환(OCR) 중...';
+          msg.textContent = '1/2 OCR 텍스트 변환 중...';
           var getModel = cachedModelName
             ? Promise.resolve(cachedModelName)
             : fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(k), { referrerPolicy: 'no-referrer' })
@@ -635,20 +566,14 @@
                   var ms = (d.models || []).filter(function (m) { return m.supportedGenerationMethods && m.supportedGenerationMethods.indexOf('generateContent') !== -1; });
                   var pick = ms.find(function (m) { return m.name.indexOf('2.5-flash') !== -1 || m.name.indexOf('flash') !== -1; }) || ms[0];
                   if (!pick) throw new Error('모델 없음');
-                  cachedModelName = pick.name;
-                  return cachedModelName;
+                  cachedModelName = pick.name; return cachedModelName;
                 });
 
           return getModel.then(function (modelName) {
             activeModel = modelName;
-            var ocrPrompt =
-              '이미지 속 문서를 교정하지 말고 보이는 그대로 텍스트로 변환하세요. ' +
-              '연속 공백(두 칸 이상)과 마침표(.) 유무·줄바꿈을 임의로 고치지 마세요. ' +
-              'JSON만 반환: {"lines":["줄1","줄2"]}';
+            var ocrPrompt = '이미지 속 문장을 교정하지 말고 보이는 그대로 줄바꿈과 마침표(.) 유무를 보존해 JSON으로 반환하세요: {"lines":["줄1","줄2"]}';
             return fetch('https://generativelanguage.googleapis.com/v1beta/' + modelName + ':generateContent?key=' + encodeURIComponent(k), {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              referrerPolicy: 'no-referrer',
+              method: 'POST', headers: { 'Content-Type': 'application/json' }, referrerPolicy: 'no-referrer',
               body: JSON.stringify({ contents: [{ parts: [{ text: ocrPrompt }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }], generationConfig: { temperature: 0.0, responseMimeType: 'application/json' } })
             });
           });
@@ -660,41 +585,32 @@
             extractedLines = Array.isArray(ocrObj.lines) ? ocrObj.lines : [];
             lastExtractedText = extractedLines.join('\n');
             ocrTextView.textContent = lastExtractedText || '(인식된 텍스트 없음)';
-
             if (!lastExtractedText.trim()) return [];
 
-            msg.textContent = '2/2 변환된 텍스트 검토 중...';
+            msg.textContent = '2/2 마침표·문장 검토 중...';
             var customRules = loadCustomRules();
-            var ruleBlock = customRules.length
-              ? ('[최우선 정정 지침]\n' + customRules.map(function (r, idx) { return (idx + 1) + '. ' + r.rule; }).join('\n') + '\n')
-              : '';
-
+            var ruleBlock = customRules.length ? ('[최우선 정정 지침]\n' + customRules.map(function (r, idx) { return (idx + 1) + '. ' + r.rule; }).join('\n') + '\n') : '';
             var reviewPrompt =
               ruleBlock +
-              '아래는 스캔 문서에서 변환한 텍스트입니다. 이 텍스트만 기준으로 검토하세요.\n' +
-              'type 분류: missing_period(끝 마침표 누락), bad_sentence(비문·주술 불일치·어색한 문장), double_space(두 칸 이상 띄어쓰기), typo(오탈자·맞춤법)\n' +
-              'JSON만 반환: {"findings":[{"type":"missing_period|bad_sentence|double_space|typo","original":"원문","suggestion":"교정안","reason":"20자 내외 이유","start_x":220,"start_y":350}]}\n' +
-              '텍스트:\n' + lastExtractedText;
+              '아래 텍스트에서 마침표(.) 누락, 두 칸 이상 띄어쓰기, 오탈자, 문장 오류를 찾아 JSON으로 반환하세요: ' +
+              '{"findings":[{"type":"missing_period|bad_sentence|double_space|typo","original":"원문","suggestion":"교정안","reason":"20자 내외 이유","start_x":200,"start_y":350}]}\n' +
+              lastExtractedText;
 
             return fetch('https://generativelanguage.googleapis.com/v1beta/' + activeModel + ':generateContent?key=' + encodeURIComponent(k), {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              referrerPolicy: 'no-referrer',
+              method: 'POST', headers: { 'Content-Type': 'application/json' }, referrerPolicy: 'no-referrer',
               body: JSON.stringify({ contents: [{ parts: [{ text: reviewPrompt }] }], generationConfig: { temperature: 0.1, responseMimeType: 'application/json' } })
             })
               .then(function (r) { return r.json(); })
               .then(function (r2) {
                 var t2 = (r2.candidates && r2.candidates[0] && r2.candidates[0].content && r2.candidates[0].content.parts && r2.candidates[0].content.parts[0] && r2.candidates[0].content.parts[0].text) || '{}';
                 var o2 = parseJsonLoose(t2);
-                var localIssues = inspectTextLocally(extractedLines);
-                var aiIssues = Array.isArray(o2.findings) ? o2.findings : [];
-                return localIssues.concat(aiIssues);
+                return inspectTextLocally(extractedLines).concat(Array.isArray(o2.findings) ? o2.findings : []);
               });
           })
           .then(function (finalFindings) {
             renderFindings(finalFindings);
             ctx.clearRect(0, 0, c.width, c.height);
-            msg.textContent = '완료 (' + finalFindings.length + '건 · ' + ((performance.now() - t0) / 1000).toFixed(1) + '초) — 상단 [텍스트]로 OCR 확인 가능';
+            msg.textContent = '완료 (' + finalFindings.length + '건 · ' + ((performance.now() - t0) / 1000).toFixed(1) + '초)';
           })
           .catch(function (e) { showErr(e && e.message ? e.message : '스캔 실패'); msg.textContent = '스캔 실패'; })
           .finally(function () { isScanning = false; scanBtn.disabled = false; });
