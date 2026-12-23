@@ -441,4 +441,512 @@
         else if (caps.focusMode.includes('single-shot')) adv.push({ focusMode: 'single-shot' });
       }
       if (caps.pointsOfInterest) {
-        adv.push({ pointsOfInterest: [{ x: lastPt.x, y: last
+        adv.push({ pointsOfInterest: [{ x: lastPt.x, y: lastPt.y }] });
+      }
+      if (adv.length) track.applyConstraints({ advanced: adv }).catch(function () {});
+    }
+
+    function setFocusDistance(pct) {
+      focusLabel.textContent = '초점 ' + pct + '%';
+      if (!track || !caps.focusDistance || typeof track.applyConstraints !== 'function') return;
+      var minD = Number(caps.focusDistance.min);
+      var maxD = Number(caps.focusDistance.max);
+      if (Number.isNaN(minD) || Number.isNaN(maxD)) return;
+      var val = minD + ((maxD - minD) * Number(pct)) / 100;
+      var adv = [];
+      if (Array.isArray(caps.focusMode) && caps.focusMode.includes('manual')) adv.push({ focusMode: 'manual' });
+      adv.push({ focusDistance: val });
+      track.applyConstraints({ advanced: adv }).catch(function () {});
+    }
+
+    function releaseStream() {
+      try { v.pause(); } catch (_) {}
+      v.srcObject = null;
+      if (stream) {
+        stream.getTracks().forEach(function (t) { try { t.stop(); } catch (_) {} });
+        stream = null;
+        track = null;
+        caps = {};
+      }
+    }
+
+    function openCam() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        msg.textContent = '이 브라우저는 카메라를 지원하지 않습니다.';
+        return;
+      }
+      msg.textContent = '카메라 연결 시도...';
+      releaseStream();
+
+      navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+        audio: false
+      })
+        .catch(function () { return navigator.mediaDevices.getUserMedia({ video: true, audio: false }); })
+        .then(function (s) {
+          stream = s;
+          track = s.getVideoTracks()[0] || null;
+          caps = track && typeof track.getCapabilities === 'function' ? track.getCapabilities() : {};
+          v.srcObject = s;
+          v.style.display = 'block';
+          clearCanvasAndPhoto();
+          frozen = false;
+          v.play().catch(function () {});
+          setTimeout(function () {
+            msg.textContent = '카메라 켜짐. 문서를 비추고 [문서 스캔]을 누르세요.';
+            setFocusPoint(lastPt.x, lastPt.y);
+            setZoom(currentZoom);
+          }, 180);
+        })
+        .catch(function (e) {
+          msg.textContent = '카메라 오류: ' + (e && e.name ? e.name : '연결 실패');
+        });
+    }
+
+    document.getElementById('camBtn').onclick = openCam;
+
+    document.addEventListener('click', function (e) {
+      if (frozen) return;
+      if (e.target.closest('header, footer, .modal-backdrop, .card, .mask-box')) return;
+      focusRing.style.display = 'block';
+      focusRing.style.left = e.clientX + 'px';
+      focusRing.style.top = e.clientY + 'px';
+      focusRing.style.animation = 'none';
+      void focusRing.offsetWidth;
+      focusRing.style.animation = 'focusPulse 0.65s ease-out forwards';
+      setFocusPoint(e.clientX / window.innerWidth, e.clientY / window.innerHeight);
+      msg.textContent = '초점 위치를 맞췄습니다. [문서 스캔]을 누르세요.';
+    });
+
+    focusSlider.addEventListener('input', function (e) { setFocusDistance(e.target.value); });
+    document.getElementById('autoFocusBtn').onclick = function () {
+      focusSlider.value = 50;
+      focusLabel.textContent = '초점 자동';
+      setFocusPoint(0.5, 0.5);
+    };
+
+    document.getElementById('retakeBtn').onclick = function () {
+      clearCanvasAndPhoto();
+      clearFindingsOnly();
+      v.style.display = 'block';
+      frozen = false;
+      if (v.srcObject) v.play().catch(function () {});
+      setTimeout(function () { setFocusPoint(lastPt.x, lastPt.y); setZoom(currentZoom); }, 120);
+      msg.textContent = '다시 찍기 준비 완료.';
+    };
+
+    function redraw() {
+      svg.innerHTML = '';
+      items.forEach(function (it) {
+        if (!it.el.isConnected) return;
+        var r = it.el.getBoundingClientRect();
+        var ln = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+        ln.setAttribute('x1', r.left + r.width / 2);
+        ln.setAttribute('y1', r.top + r.height / 2);
+        ln.setAttribute('x2', it.x);
+        ln.setAttribute('y2', it.y);
+        ln.setAttribute('stroke', it.color);
+        ln.setAttribute('stroke-width', '2');
+        ln.setAttribute('stroke-dasharray', '4 3');
+        svg.appendChild(ln);
+      });
+    }
+
+    var ruleModal = document.getElementById('ruleModal');
+    var rejectPreview = document.getElementById('rejectPreview');
+    var ruleSentenceInp = document.getElementById('ruleSentenceInp');
+
+    function openRuleCorrectionModal(cardEl) {
+      pendingRejectCard = cardEl;
+      var orig = cardEl.dataset.original || '';
+      var sug = cardEl.dataset.suggestion || '';
+      var reason = cardEl.dataset.reason || '';
+      rejectPreview.innerHTML =
+        '<div><strong>잘못 안내된 항목:</strong> ' + orig + ' → ' + sug + '</div>' +
+        (reason ? '<div style="color:#94a3b8; margin-top:2px;">당시 사유: ' + reason + '</div>' : '');
+      ruleSentenceInp.value = '"' + orig + '" 관련 지적이 잘못되었습니다. 같은 기준의 오탐을 다시 내지 말 것.';
+      ruleModal.style.display = 'flex';
+    }
+
+    document.getElementById('cancelRuleBtn').onclick = function () {
+      pendingRejectCard = null;
+      ruleModal.style.display = 'none';
+    };
+
+    document.getElementById('saveRuleBtn').onclick = function () {
+      var ruleText = ruleSentenceInp.value.trim();
+      if (!ruleText) { msg.textContent = '정정할 규칙 문장을 입력해 주세요.'; return; }
+      if (pendingRejectCard) {
+        addCustomRule(ruleText, pendingRejectCard.dataset.original, pendingRejectCard.dataset.suggestion);
+        if (pendingRejectCard.dataset.dotId) {
+          var dotEl = document.getElementById(pendingRejectCard.dataset.dotId);
+          if (dotEl) dotEl.remove();
+        }
+        pendingRejectCard.remove();
+        items = items.filter(function (it) { return it.el !== pendingRejectCard; });
+        redraw();
+        pendingRejectCard = null;
+      } else {
+        addCustomRule(ruleText, '', '');
+      }
+      ruleModal.style.display = 'none';
+      msg.textContent = '문장형 규칙을 저장했습니다. 이후 검수부터 즉시 반영됩니다.';
+    };
+
+    document.addEventListener('pointermove', function (e) {
+      if (draggingMask) {
+        maskBox.style.left = Math.max(8, Math.min(window.innerWidth - maskBox.offsetWidth - 8, e.clientX - off.x)) + 'px';
+        maskBox.style.top = Math.max(56, Math.min(window.innerHeight - maskBox.offsetHeight - 165, e.clientY - off.y)) + 'px';
+        return;
+      }
+      if (!dragEl) return;
+      if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 6) moved = true;
+      dragEl.style.left = Math.max(8, Math.min(window.innerWidth - dragEl.offsetWidth - 8, e.clientX - off.x)) + 'px';
+      dragEl.style.top = Math.max(60, Math.min(window.innerHeight - dragEl.offsetHeight - 175, e.clientY - off.y)) + 'px';
+      redraw();
+    });
+
+    document.addEventListener('pointerup', function () {
+      draggingMask = false;
+      if (!dragEl) return;
+      dragEl.classList.remove('dragging');
+      var action = suppressedAction;
+      suppressedAction = null;
+      if (!moved) {
+        if (action === 'reject') openRuleCorrectionModal(dragEl);
+        else if (dragEl.dataset.suggestion) copyTextToClipboard(dragEl.dataset.suggestion, dragEl.querySelector('.copy-pill'));
+      }
+      dragEl = null;
+    });
+
+    // 줄 단위 로컬 전수 검사: 두 칸 띄어쓰기·마침표 오류·마침표 누락
+    function inspectLinesLocally(lines) {
+      var arr = Array.isArray(lines) ? lines : [];
+      var findings = [];
+      var seen = {};
+      function add(type, orig, sug, reason, y) {
+        var key = type + '|' + orig + '|' + sug;
+        if (seen[key]) return;
+        seen[key] = true;
+        findings.push({ type: type, original: orig, suggestion: sug, reason: reason, x: 500, y: y });
+      }
+
+      arr.forEach(function (rawLine, idx) {
+        var line = String(rawLine || '');
+        if (!line.trim()) return;
+        var y = Math.min(820, Math.max(170, Math.round(((idx + 0.5) / Math.max(1, arr.length)) * 660) + 160));
+
+        // 1) 두 칸 이상 띄어쓰기
+        var spMatch = line.match(/[^\s]{0,8}[ ]{2,}[^\s]{0,8}/);
+        if (spMatch) {
+          add('double_space', spMatch[0], spMatch[0].replace(/[ ]{2,}/g, ' '), '두 칸 띄어쓰기 오류(공백 1칸으로 수정)', y);
+        }
+
+        // 2) 마침표 앞 공백 또는 연속 마침표
+        var pMatch = line.match(/[^\s]{0,8}(?:\s+\.+|\.{2,})[^\s]{0,6}/);
+        if (pMatch) {
+          add('punctuation', pMatch[0], pMatch[0].replace(/\s+\./g, '.').replace(/\.{2,}/g, '.'), '마침표 공백 또는 중복 표기 오류', y);
+        }
+
+        // 3) 서술문 마침표 누락(12자 이상이고 끝이 구두점/괄호가 아닌 경우)
+        var trimmed = line.trim();
+        if (trimmed.length >= 12 && !/[.!?…)"'」』\]】]$/.test(trimmed) && !/^(표|그림|참고|주의)\s*\d*/.test(trimmed)) {
+          add('missing_period', trimmed, trimmed + '.', '문장 끝 마침표 누락 가능성', y);
+        }
+      });
+      return findings;
+    }
+
+    function mergeFindings(localList, aiList) {
+      var combined = [];
+      var seen = {};
+      function addAll(arr) {
+        (Array.isArray(arr) ? arr : []).forEach(function (f) {
+          if (!f || isFilteredByCustomRules(f)) return;
+          var key = (f.type || '') + '|' + normKey(f.original) + '|' + normKey(f.suggestion);
+          if (seen[key]) return;
+          seen[key] = true;
+          combined.push(f);
+        });
+      }
+      addAll(localList);
+      addAll(aiList);
+      return combined.slice(0, 6);
+    }
+
+    function showCards(list) {
+      clearFindingsOnly();
+      var cleanList = (Array.isArray(list) ? list : []).slice(0, 6);
+      var meta = {
+        double_space: { color: '#f97316', bg: 'rgba(249,115,22,0.24)', label: '두 칸 뜀' },
+        missing_period: { color: '#eab308', bg: 'rgba(234,179,8,0.24)', label: '마침표 누락' },
+        punctuation: { color: '#facc15', bg: 'rgba(250,204,21,0.24)', label: '구두점' },
+        typo: { color: '#ef4444', bg: 'rgba(239,68,68,0.24)', label: '오탈자' },
+        spelling: { color: '#f59e0b', bg: 'rgba(245,158,11,0.22)', label: '맞춤법' },
+        context_error: { color: '#a855f7', bg: 'rgba(168,85,247,0.24)', label: '문맥 오류' },
+        suitability: { color: '#38bdf8', bg: 'rgba(56,189,248,0.22)', label: '적절성' }
+      };
+
+      cleanList.forEach(function (f, i) {
+        var ax = ((Number(f.x) || 500) / 1000) * window.innerWidth;
+        var ay = ((Number(f.y) || 500) / 1000) * window.innerHeight;
+        var m = meta[f.type] || { color: '#10b981', bg: 'rgba(16,185,129,0.22)', label: '교정' };
+        var dotId = 'dot-' + Date.now() + '-' + i;
+
+        var dot = document.createElement('div');
+        dot.id = dotId;
+        dot.className = 'dot';
+        dot.style.left = ax + 'px';
+        dot.style.top = ay + 'px';
+        dot.style.background = m.bg;
+        boxes.appendChild(dot);
+
+        var original = String(f.original || '').trim();
+        var suggestion = String(f.suggestion || '').trim();
+        var reason = String(f.reason || '').trim();
+        var el = document.createElement('div');
+        el.className = 'card';
+        el.style.borderColor = m.color;
+        el.style.left = '16px';
+        el.style.top = (76 + i * 108) + 'px';
+        el.dataset.original = original;
+        el.dataset.suggestion = suggestion;
+        el.dataset.reason = reason;
+        el.dataset.dotId = dotId;
+        el.innerHTML =
+          '<div class="card-top">' +
+            '<span>' + m.label + '</span>' +
+            '<div class="card-actions">' +
+              '<span class="fix-pill" data-role="reject">오류 정정</span>' +
+              '<span class="copy-pill" data-role="copy">복사</span>' +
+            '</div>' +
+          '</div>' +
+          '<div class="orig-txt">' + original + '</div>' +
+          '<div class="sug-txt">→ ' + suggestion + '</div>' +
+          (reason ? '<div class="why-txt">' + reason + '</div>' : '');
+
+        el.addEventListener('pointerdown', function (e) {
+          e.stopPropagation();
+          var targetBtn = e.target.closest('[data-role]');
+          suppressedAction = targetBtn ? targetBtn.getAttribute('data-role') : 'copy';
+          dragEl = el;
+          moved = false;
+          downPos.x = e.clientX;
+          downPos.y = e.clientY;
+          off.x = e.clientX - (parseFloat(el.style.left) || 0);
+          off.y = e.clientY - (parseFloat(el.style.top) || 0);
+          el.classList.add('dragging');
+        });
+
+        boxes.appendChild(el);
+        items.push({ x: ax, y: ay, el: el, color: m.color });
+      });
+      redraw();
+      return cleanList.length;
+    }
+
+    function resolveModelFast(key) {
+      if (cachedModelName) return Promise.resolve(cachedModelName);
+      return fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(key), { referrerPolicy: 'no-referrer' })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          var ms = (d.models || []).filter(function (m) {
+            return m.supportedGenerationMethods && m.supportedGenerationMethods.indexOf('generateContent') !== -1;
+          });
+          var pick =
+            ms.find(function (m) { return m.name.indexOf('flash-lite') !== -1; }) ||
+            ms.find(function (m) { return m.name.indexOf('flash') !== -1; }) ||
+            ms[0];
+          if (!pick) throw new Error('사용 가능한 모델이 없습니다.');
+          cachedModelName = pick.name;
+          return cachedModelName;
+        });
+    }
+
+    function callGeminiFast(modelName, key, prompt, base64, useFastConfig) {
+      var body = {
+        contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: 'image/jpeg', data: base64 } }] }],
+        generationConfig: { temperature: 0.1, maxOutputTokens: 900, responseMimeType: 'application/json' }
+      };
+      if (useFastConfig) body.generationConfig.thinkingConfig = { thinkingBudget: 0 };
+      return fetch('https://generativelanguage.googleapis.com/v1beta/' + modelName + ':generateContent?key=' + encodeURIComponent(key), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        referrerPolicy: 'no-referrer',
+        body: JSON.stringify(body)
+      }).then(function (r) {
+        return r.json().then(function (res) {
+          if (!r.ok && useFastConfig) return callGeminiFast(modelName, key, prompt, base64, false);
+          if (!r.ok) {
+            cachedModelName = '';
+            throw new Error((res && res.error && res.error.message) || ('API 오류 ' + r.status));
+          }
+          return res;
+        });
+      });
+    }
+
+    scanBtn.onclick = function () {
+      if (isScanning) return;
+      var k = getActiveApiKey();
+      if (!k) { msg.textContent = '[API] 버튼에서 키를 입력하세요.'; return; }
+      if (!frozen && !v.videoWidth) { msg.textContent = '먼저 [카메라]를 누르세요.'; return; }
+
+      isScanning = true;
+      scanBtn.disabled = true;
+      var t0 = performance.now();
+
+      var b64 = '';
+      if (!frozen) {
+        var vw = v.videoWidth, vh = v.videoHeight;
+        var hwZoom = (track && caps.zoom && Number(caps.zoom.max) > (Number(caps.zoom.min) || 1));
+        var cropRatio = (!hwZoom && currentZoom > 1) ? (1 / currentZoom) : 1;
+        var sw = Math.round(vw * cropRatio), sh = Math.round(vh * cropRatio);
+        var sx = Math.round((vw - sw) / 2), sy = Math.round((vh - sh) / 2);
+        var maxSide = 1280;
+        var scale = Math.max(sw, sh) > maxSide ? maxSide / Math.max(sw, sh) : 1;
+        c.width = Math.round(sw * scale);
+        c.height = Math.round(sh * scale);
+
+        ctx.save();
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'medium';
+        if (sharpenEnabled) ctx.filter = 'contrast(1.22) brightness(1.04)';
+        ctx.drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
+        ctx.restore();
+
+        if (maskBox.style.display === 'flex') {
+          var mr = maskBox.getBoundingClientRect();
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(
+            (mr.left / window.innerWidth) * c.width,
+            (mr.top / window.innerHeight) * c.height,
+            (mr.width / window.innerWidth) * c.width,
+            (mr.height / window.innerHeight) * c.height
+          );
+        }
+
+        var url = c.toDataURL('image/jpeg', 0.78);
+        p.src = url;
+        p.style.display = 'block';
+        v.style.display = 'none';
+        frozen = true;
+        b64 = url.split(',')[1];
+      } else {
+        b64 = p.src.split(',')[1];
+      }
+
+      msg.textContent = '초고속 검수 중...';
+      var customRules = loadCustomRules();
+      var rulePromptBlock = customRules.length
+        ? ('[최우선 정정 지침]\n' + customRules.map(function (r, idx) { return (idx + 1) + '. ' + r.rule; }).join('\n') + '\n')
+        : '';
+
+      var prompt =
+        '한국어 교열·맞춤법·문맥 검수관입니다. ' +
+        rulePromptBlock +
+        '이미지 속 줄바꿈을 보존해 ocr_lines에 담고, 아래 5가지를 빠짐없이 findings에 반환하세요:\n' +
+        '- typo: 오탈자\n- spelling: 맞춤법·띄어쓰기·조사 오류\n- double_space: 두 칸 이상 띄어쓰기\n- missing_period: 문장 끝 마침표 누락\n- context_error: 문맥상 어색하거나 주술 호응이 깨진 문장\n' +
+        'JSON만 반환: {"ocr_lines":["줄1"],"findings":[{"type":"typo|spelling|double_space|missing_period|context_error","original":"원문","suggestion":"교정안","reason":"사유","x":500,"y":450}]}';
+
+      resolveModelFast(k)
+        .then(function (modelName) { return callGeminiFast(modelName, k, prompt, b64, true); })
+        .then(function (res) {
+          var t = (res.candidates && res.candidates[0] && res.candidates[0].content && res.candidates[0].content.parts && res.candidates[0].content.parts[0] && res.candidates[0].content.parts[0].text) || '{}';
+          var cl = t.replace(/```json|```/gi, '').trim();
+          var obj = JSON.parse(cl.slice(cl.indexOf('{'), cl.lastIndexOf('}') + 1));
+          var localIssues = inspectLinesLocally(obj.ocr_lines || []);
+          var merged = mergeFindings(localIssues, obj.findings || []);
+          var count = showCards(merged);
+          ctx.clearRect(0, 0, c.width, c.height);
+          var sec = ((performance.now() - t0) / 1000).toFixed(1);
+          msg.textContent = count > 0
+            ? ('검수 완료 (' + count + '건 · ' + sec + '초) — 복사 또는 [오류 정정]')
+            : ('검수 완료: 이상 없음 (' + sec + '초)');
+        })
+        .catch(function (e) {
+          msg.textContent = '오류: ' + (e && e.message ? e.message : '실패');
+        })
+        .finally(function () {
+          isScanning = false;
+          scanBtn.disabled = false;
+        });
+    };
+
+    // 사용법 및 등록 규칙 관리 모달
+    var helpModal = document.getElementById('helpModal');
+    var learnedCountTxt = document.getElementById('learnedCountTxt');
+    var ruleListContainer = document.getElementById('ruleListContainer');
+
+    function renderRuleList() {
+      var list = loadCustomRules();
+      learnedCountTxt.textContent = '등록된 문장형 정정 규칙: ' + list.length + '건';
+      ruleListContainer.innerHTML = '';
+      if (!list.length) {
+        ruleListContainer.innerHTML = '<div style="color:#64748b; padding:4px 0;">아직 등록된 정정 규칙이 없습니다.</div>';
+        return;
+      }
+      list.forEach(function (item) {
+        var row = document.createElement('div');
+        row.className = 'rule-item';
+        var txt = document.createElement('div');
+        txt.textContent = '• ' + item.rule;
+        var delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'rule-del';
+        delBtn.textContent = '삭제';
+        delBtn.onclick = function () {
+          var next = loadCustomRules().filter(function (x) { return x.id !== item.id; });
+          saveCustomRules(next);
+          renderRuleList();
+          msg.textContent = '선택한 정정 규칙을 삭제했습니다.';
+        };
+        row.appendChild(txt);
+        row.appendChild(delBtn);
+        ruleListContainer.appendChild(row);
+      });
+    }
+
+    document.getElementById('helpBtn').onclick = function () { renderRuleList(); helpModal.style.display = 'flex'; };
+    document.getElementById('closeHelpBtn').onclick = function () { helpModal.style.display = 'none'; };
+    document.getElementById('resetLearnedBtn').onclick = function () {
+      try { localStorage.removeItem('custom_rule_sentences_v1'); } catch (_) {}
+      renderRuleList();
+      msg.textContent = '등록된 모든 정정 규칙을 초기화했습니다.';
+    };
+
+    // API 모달
+    var modal = document.getElementById('modal');
+    var keyInp = document.getElementById('keyInp');
+    var persistChk = document.getElementById('persistKeyChk');
+
+    document.getElementById('apiBtn').onclick = function () {
+      var saved = '';
+      try { saved = localStorage.getItem('gemini_api_key') || ''; } catch (_) {}
+      keyInp.value = sessionApiKey || saved;
+      persistChk.checked = Boolean(saved);
+      modal.style.display = 'flex';
+    };
+    document.getElementById('closeBtn').onclick = function () { modal.style.display = 'none'; };
+    document.getElementById('clearKeyBtn').onclick = function () {
+      sessionApiKey = '';
+      cachedModelName = '';
+      keyInp.value = '';
+      persistChk.checked = false;
+      try { localStorage.removeItem('gemini_api_key'); } catch (_) {}
+      msg.textContent = 'API 키를 삭제했습니다.';
+    };
+    document.getElementById('saveBtn').onclick = function () {
+      var val = keyInp.value.trim();
+      sessionApiKey = val;
+      cachedModelName = '';
+      try {
+        if (persistChk.checked && val) localStorage.setItem('gemini_api_key', val);
+        else localStorage.removeItem('gemini_api_key');
+      } catch (_) {}
+      modal.style.display = 'none';
+      msg.textContent = persistChk.checked ? 'API 키를 저장했습니다.' : '이번 탭 세션에만 API 키를 적용했습니다.';
+    };
+  </script>
+</body>
+</html>
