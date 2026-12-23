@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="referrer" content="no-referrer" />
-  <title>생기부 문서 스캐너 v36</title>
+  <title>생기부 문서 스캐너 v37</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif; }
     body { background: #0f172a; color: #fff; height: 100vh; overflow: hidden; }
@@ -12,7 +12,7 @@
     img { display: none; z-index: 2; }
 
     #focusRing {
-      display: none; position: fixed; width: 76px; height: 76px;
+      display: none; position: fixed; width: 78px; height: 78px;
       border: 2px solid #facc15; border-radius: 50%; transform: translate(-50%, -50%);
       pointer-events: none; z-index: 35; animation: focusPulse 0.65s ease-out forwards;
     }
@@ -26,6 +26,15 @@
       background: #7f1d1d; color: #fecaca; border: 1px solid #f87171;
       border-radius: 8px; padding: 8px 10px; font-size: 11.5px; word-break: break-word;
     }
+
+    #ocrDrawer {
+      display: none; position: fixed; top: 54px; right: 10px; z-index: 55;
+      width: min(320px, calc(100vw - 20px)); max-height: 220px;
+      background: rgba(15, 23, 42, 0.96); border: 1px solid #38bdf8;
+      border-radius: 10px; padding: 10px; overflow-y: auto; font-size: 11.5px;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.6);
+    }
+    #ocrDrawer pre { white-space: pre-wrap; word-break: break-word; color: #e2e8f0; line-height: 1.45; margin-top: 6px; font-family: inherit; }
 
     .mask-box {
       display: none; position: fixed; z-index: 24;
@@ -59,6 +68,7 @@
       background: #2563eb; color: #fff; border: none; border-radius: 9px;
       padding: 12px; font-size: 14px; font-weight: 700; cursor: pointer;
     }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
     button.sub { background: #334155; font-size: 11px; padding: 7px 8px; white-space: nowrap; }
     button.danger { background: #7f1d1d; color: #fecaca; font-size: 11px; padding: 7px 8px; white-space: nowrap; }
     #msg { font-size: 12px; color: #e2e8f0; line-height: 1.4; word-break: break-word; }
@@ -84,8 +94,8 @@
     .card-top { display: flex; justify-content: space-between; align-items: center; gap: 4px; margin-bottom: 4px; font-size: 10px; color: #cbd5e1; }
     .badge { padding: 2px 6px; border-radius: 5px; font-weight: 700; font-size: 10px; }
     .copy-pill { background: rgba(56, 189, 248, 0.22); color: #38bdf8; padding: 2px 6px; border-radius: 5px; font-weight: 700; font-size: 10px; }
-    .orig-txt { text-decoration: line-through; color: #94a3b8; font-size: 11px; }
-    .sug-txt { font-weight: 700; color: #fff; margin-top: 2px; }
+    .orig-txt { text-decoration: line-through; color: #94a3b8; font-size: 11px; white-space: pre-wrap; }
+    .sug-txt { font-weight: 700; color: #fff; margin-top: 2px; white-space: pre-wrap; }
     .reason-txt { color: #cbd5e1; font-size: 10.5px; margin-top: 4px; border-top: 1px solid #1e293b; padding-top: 4px; }
 
     .modal-backdrop {
@@ -104,7 +114,14 @@
   <div id="focusRing"></div>
   <div id="mask1" class="mask-box" style="top:110px; left:24px;">개인정보 가림막</div>
   <canvas id="c" style="display:none;"></canvas>
-  <canvas id="cropCanvas" style="display:none;"></canvas>
+
+  <div id="ocrDrawer">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <strong style="color:#38bdf8;">인식된 텍스트(OCR)</strong>
+      <button type="button" class="sub" id="closeOcrBtn" style="padding:3px 7px;">닫기</button>
+    </div>
+    <pre id="ocrTextView"></pre>
+  </div>
 
   <div id="layer">
     <svg id="s"></svg>
@@ -112,8 +129,9 @@
   </div>
 
   <header>
-    <div class="title-area"><span>생기부 스캐너</span><span class="ver">v36</span></div>
+    <div class="title-area"><span>생기부 스캐너</span><span class="ver">v37</span></div>
     <div class="row">
+      <button type="button" class="sub" id="ocrBtn">텍스트</button>
       <button type="button" class="sub" id="helpBtn">사용법</button>
       <button type="button" class="sub" id="maskBtn">가림막</button>
       <button type="button" class="sub" id="camBtn">카메라</button>
@@ -133,7 +151,7 @@
       <input type="range" id="focusSlider" min="0" max="100" value="50" />
       <button type="button" class="sub" id="refocusBtn">초점 재맞춤</button>
     </div>
-    <div id="msg">v36 초점·OCR 강화 모드. 화면을 탭하거나 [초점 재맞춤] 후 스캔하세요.</div>
+    <div id="msg">v37 초점 촬영 → 텍스트 변환 → 문장 검토 모드입니다.</div>
     <div class="row">
       <button type="button" style="flex:1;" id="scanBtn">문서 스캔</button>
       <button type="button" class="sub" id="retakeBtn">다시 찍기</button>
@@ -168,7 +186,7 @@
       function showErr(txt) {
         if (!errBanner) return;
         errBanner.style.display = 'block';
-        errBanner.textContent = '스크립트 오류: ' + txt;
+        errBanner.textContent = '오류: ' + txt;
       }
       window.addEventListener('error', function (e) { showErr(e.message || '실행 오류'); });
       window.addEventListener('unhandledrejection', function (e) { showErr((e.reason && e.reason.message) || '비동기 오류'); });
@@ -177,28 +195,31 @@
       var p = document.getElementById('p');
       var c = document.getElementById('c');
       var ctx = c.getContext('2d');
-      var cropCanvas = document.getElementById('cropCanvas');
-      var cropCtx = cropCanvas.getContext('2d');
       var focusRing = document.getElementById('focusRing');
       var focusSlider = document.getElementById('focusSlider');
       var focusLabel = document.getElementById('focusLabel');
       var zoomSlider = document.getElementById('zoomSlider');
       var zoomLabel = document.getElementById('zoomLabel');
       var docModeBtn = document.getElementById('docModeBtn');
+      var ocrDrawer = document.getElementById('ocrDrawer');
+      var ocrTextView = document.getElementById('ocrTextView');
       var msg = document.getElementById('msg');
       var boxes = document.getElementById('boxes');
       var svg = document.getElementById('s');
       var maskBox = document.getElementById('mask1');
+      var scanBtn = document.getElementById('scanBtn');
 
       var stream = null;
       var track = null;
       var caps = {};
       var lastFocusPt = { x: 0.5, y: 0.5 };
+      var manualFocusPct = null;
       var currentZoom = 1.0;
       var docMode = false;
       var frozen = false;
       var cachedModelName = '';
       var isScanning = false;
+      var lastExtractedText = '';
       var items = [];
 
       function stopStreamOnly(s) {
@@ -207,8 +228,16 @@
       }
 
       function getKey() {
-        try { return (sessionStorage.getItem('gemini_key_v36') || localStorage.getItem('gemini_api_key') || '').trim(); }
+        try { return (sessionStorage.getItem('gemini_key_v37') || localStorage.getItem('gemini_api_key') || '').trim(); }
         catch (_) { return ''; }
+      }
+
+      function loadCustomRules() {
+        try {
+          var raw = localStorage.getItem('custom_rule_sentences_v1');
+          var arr = raw ? JSON.parse(raw) : [];
+          return Array.isArray(arr) ? arr : [];
+        } catch (_) { return []; }
       }
 
       function parseJsonLoose(raw) {
@@ -233,18 +262,48 @@
         if (!track || typeof track.applyConstraints !== 'function') return Promise.resolve();
         var adv = [];
         var modes = Array.isArray(caps.focusMode) ? caps.focusMode : [];
-        if (modeOverride) {
-          if (modes.indexOf(modeOverride) !== -1) adv.push({ focusMode: modeOverride });
-        } else if (modes.indexOf('continuous') !== -1) {
-          adv.push({ focusMode: 'continuous' });
-        } else if (modes.indexOf('single-shot') !== -1) {
-          adv.push({ focusMode: 'single-shot' });
+        if (modeOverride && modes.indexOf(modeOverride) !== -1) {
+          adv.push({ focusMode: modeOverride });
+        } else if (manualFocusPct === null) {
+          if (modes.indexOf('continuous') !== -1) adv.push({ focusMode: 'continuous' });
+          else if (modes.indexOf('single-shot') !== -1) adv.push({ focusMode: 'single-shot' });
         }
         if (caps.pointsOfInterest) {
           adv.push({ pointsOfInterest: [{ x: lastFocusPt.x, y: lastFocusPt.y }] });
         }
+        if (manualFocusPct !== null && caps.focusDistance) {
+          var minD = Number(caps.focusDistance.min);
+          var maxD = Number(caps.focusDistance.max);
+          if (Number.isFinite(minD) && Number.isFinite(maxD) && maxD > minD) {
+            adv.push({ focusDistance: minD + ((maxD - minD) * manualFocusPct) / 100 });
+          }
+        }
         if (!adv.length) return Promise.resolve();
         return track.applyConstraints({ advanced: adv }).catch(function () {});
+      }
+
+      function waitForFocusAndFrame() {
+        showFocusRing(window.innerWidth * lastFocusPt.x, window.innerHeight * lastFocusPt.y);
+        var focusPromise = manualFocusPct === null
+          ? applyFocus(lastFocusPt.x, lastFocusPt.y, 'single-shot')
+          : applyFocus(lastFocusPt.x, lastFocusPt.y, 'manual');
+
+        return focusPromise.then(function () {
+          return new Promise(function (resolve) {
+            var done = false;
+            function finish() {
+              if (done) return;
+              done = true;
+              resolve();
+            }
+            setTimeout(finish, 700);
+            if (typeof v.requestVideoFrameCallback === 'function') {
+              setTimeout(function () {
+                try { v.requestVideoFrameCallback(finish); } catch (_) { finish(); }
+              }, 350);
+            }
+          });
+        });
       }
 
       function applyZoom(zoomVal) {
@@ -264,9 +323,7 @@
       }
 
       function getCaptureFilter() {
-        return docMode
-          ? 'grayscale(1) contrast(1.65) brightness(1.08)'
-          : 'contrast(1.32) brightness(1.05)';
+        return docMode ? 'grayscale(1) contrast(1.65) brightness(1.08)' : 'contrast(1.32) brightness(1.05)';
       }
 
       function redrawLines() {
@@ -344,6 +401,36 @@
         return { text: '오탈자·표기', color: '#38bdf8', bg: 'rgba(56,189,248,0.22)' };
       }
 
+      // 변환된 텍스트 기반 로컬 1차 검사(두 칸 띄어쓰기·마침표 공백/중복/누락)
+      function inspectTextLocally(lines) {
+        var findings = [];
+        var seen = {};
+        function push(type, orig, sug, reason, y) {
+          var key = type + '|' + orig + '|' + sug;
+          if (seen[key]) return;
+          seen[key] = true;
+          findings.push({ type: type, original: orig, suggestion: sug, reason: reason, start_x: 180, start_y: y });
+        }
+
+        (Array.isArray(lines) ? lines : []).forEach(function (raw, idx) {
+          var line = String(raw || '');
+          var trimmed = line.trim();
+          if (!trimmed) return;
+          var y = Math.min(820, Math.max(180, Math.round(((idx + 0.5) / Math.max(1, lines.length)) * 620) + 180));
+
+          var sp = line.match(/[^\s]{0,8}[ ]{2,}[^\s]{0,8}/);
+          if (sp) push('double_space', sp[0], sp[0].replace(/[ ]{2,}/g, ' '), '두 칸 이상 띄어쓰기', y);
+
+          var pd = line.match(/[^\s]{0,8}(?:\s+\.+|\.{2,})[^\s]{0,6}/);
+          if (pd) push('punctuation', pd[0], pd[0].replace(/\s+\./g, '.').replace(/\.{2,}/g, '.'), '마침표 공백·중복 오류', y);
+
+          if (trimmed.length >= 15 && !/[.!?…)"'」』\]】]$/.test(trimmed) && !/^(표|그림|참고|주의)\s*\d*/.test(trimmed)) {
+            push('missing_period', trimmed, trimmed + '.', '문장 끝 마침표 누락', y);
+          }
+        });
+        return findings;
+      }
+
       function renderFindings(list) {
         boxes.innerHTML = '';
         svg.innerHTML = '';
@@ -387,65 +474,13 @@
         redrawLines();
       }
 
-      function refineFindingsWithCrops(modelName, key, sourceImg, findings) {
-        var targets = (findings || []).slice(0, 3);
-        if (!targets.length || !sourceImg.complete || !sourceImg.naturalWidth) {
-          return Promise.resolve(findings);
-        }
-
-        var tasks = targets.map(function (f) {
-          var cy = Math.max(0, Math.min(0.78, ((Number(f.start_y) || 400) / 1000) - 0.08));
-          var sx = 0;
-          var sy = Math.round(cy * sourceImg.naturalHeight);
-          var sw = sourceImg.naturalWidth;
-          var sh = Math.max(72, Math.min(sourceImg.naturalHeight - sy, Math.round(0.24 * sourceImg.naturalHeight)));
-
-          cropCanvas.width = Math.min(2048, sw);
-          cropCanvas.height = Math.max(1, Math.round(cropCanvas.width * (sh / sw)));
-          cropCtx.save();
-          cropCtx.imageSmoothingEnabled = true;
-          cropCtx.imageSmoothingQuality = 'high';
-          cropCtx.filter = getCaptureFilter();
-          cropCtx.drawImage(sourceImg, sx, sy, sw, sh, 0, 0, cropCanvas.width, cropCanvas.height);
-          cropCtx.restore();
-
-          var cropB64 = cropCanvas.toDataURL('image/jpeg', 0.94).split(',')[1];
-          var refinePrompt =
-            '문서 한 줄 전체(좌·우 여백 포함) 확대 크롭입니다. 글자·받침·끝 마침표(.)를 다시 읽고 판정하세요.\n' +
-            '- missing_period: 문장 뜻과 문법은 맞지만 끝 마침표(.)만 빠짐\n' +
-            '- bad_sentence: 잘못 쓴 문장(비문, 주술 불일치, 조사/어미 오류, 오탈자)\n' +
-            '- double_space: 두 칸 이상 띄어쓰기\n' +
-            '1차 추정: ' + JSON.stringify({ original: f.original, suggestion: f.suggestion, type: f.type }) + '\n' +
-            'JSON만 반환: {"type":"missing_period|bad_sentence|double_space|typo","original":"정확히 읽은 원문","suggestion":"교정안","reason":"20자 내외 판별 근거"}';
-
-          return fetch('https://generativelanguage.googleapis.com/v1beta/' + modelName + ':generateContent?key=' + encodeURIComponent(key), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            referrerPolicy: 'no-referrer',
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: refinePrompt }, { inline_data: { mime_type: 'image/jpeg', data: cropB64 } }] }],
-              generationConfig: { temperature: 0.05, responseMimeType: 'application/json' }
-            })
-          })
-            .then(function (r) { return r.json(); })
-            .then(function (res) {
-              var txt = (res.candidates && res.candidates[0] && res.candidates[0].content && res.candidates[0].content.parts && res.candidates[0].content.parts[0] && res.candidates[0].content.parts[0].text) || '';
-              return Object.assign({}, f, parseJsonLoose(txt));
-            })
-            .catch(function () { return f; });
-        });
-
-        return Promise.all(tasks).then(function (refined) {
-          return refined.concat((findings || []).slice(3));
-        });
-      }
-
-      // 프리뷰 탭으로 해당 위치 초점 맞추기
-      v.parentElement.addEventListener('click', function (e) {
+      document.body.addEventListener('click', function (e) {
         if (frozen || !track) return;
-        if (e.target.closest('header, footer, .modal-backdrop, .card, .mask-box')) return;
+        if (e.target.closest('header, footer, .modal-backdrop, .card, .mask-box, #ocrDrawer')) return;
         var nx = e.clientX / window.innerWidth;
         var ny = e.clientY / window.innerHeight;
+        manualFocusPct = null;
+        focusLabel.textContent = '초점 자동';
         showFocusRing(e.clientX, e.clientY);
         applyFocus(nx, ny, 'single-shot').then(function () {
           setTimeout(function () { applyFocus(nx, ny, 'continuous'); }, 600);
@@ -455,6 +490,8 @@
 
       document.getElementById('refocusBtn').onclick = function () {
         if (!track) { msg.textContent = '먼저 [카메라]를 켜세요.'; return; }
+        manualFocusPct = null;
+        focusLabel.textContent = '초점 자동';
         showFocusRing(window.innerWidth * lastFocusPt.x, window.innerHeight * lastFocusPt.y);
         applyFocus(lastFocusPt.x, lastFocusPt.y, 'single-shot').then(function () {
           setTimeout(function () { applyFocus(lastFocusPt.x, lastFocusPt.y, 'continuous'); }, 600);
@@ -464,16 +501,17 @@
 
       focusSlider.oninput = function () {
         var pct = Number(this.value);
+        manualFocusPct = pct;
         focusLabel.textContent = '초점 ' + pct + '%';
-        if (!track || !caps.focusDistance || typeof track.applyConstraints !== 'function') return;
-        var minD = Number(caps.focusDistance.min);
-        var maxD = Number(caps.focusDistance.max);
-        if (!Number.isFinite(minD) || !Number.isFinite(maxD) || maxD <= minD) return;
-        var val = minD + ((maxD - minD) * pct) / 100;
-        var adv = [{ focusDistance: val }];
-        if (Array.isArray(caps.focusMode) && caps.focusMode.indexOf('manual') !== -1) adv.unshift({ focusMode: 'manual' });
-        track.applyConstraints({ advanced: adv }).catch(function () {});
+        applyFocus(lastFocusPt.x, lastFocusPt.y, 'manual');
       };
+
+      document.getElementById('ocrBtn').onclick = function () {
+        if (!lastExtractedText) { msg.textContent = '아직 변환된 OCR 텍스트가 없습니다.'; return; }
+        ocrTextView.textContent = lastExtractedText;
+        ocrDrawer.style.display = (ocrDrawer.style.display === 'block') ? 'none' : 'block';
+      };
+      document.getElementById('closeOcrBtn').onclick = function () { ocrDrawer.style.display = 'none'; };
 
       document.getElementById('helpBtn').onclick = function () { document.getElementById('helpModal').style.display = 'flex'; };
       document.getElementById('closeHelpBtn').onclick = function () { document.getElementById('helpModal').style.display = 'none'; };
@@ -484,7 +522,7 @@
       document.getElementById('closeBtn').onclick = function () { document.getElementById('modal').style.display = 'none'; };
       document.getElementById('saveBtn').onclick = function () {
         var val = document.getElementById('keyInp').value.trim();
-        try { sessionStorage.setItem('gemini_key_v36', val); localStorage.setItem('gemini_api_key', val); } catch (_) {}
+        try { sessionStorage.setItem('gemini_key_v37', val); localStorage.setItem('gemini_api_key', val); } catch (_) {}
         cachedModelName = '';
         document.getElementById('modal').style.display = 'none';
         msg.textContent = 'API 키 저장됨';
@@ -501,12 +539,15 @@
       document.getElementById('wipeBtn').onclick = function () {
         p.removeAttribute('src'); p.style.display = 'none'; v.style.display = 'block';
         boxes.innerHTML = ''; svg.innerHTML = ''; items = []; frozen = false;
+        lastExtractedText = ''; ocrDrawer.style.display = 'none';
         msg.textContent = '초기화 완료';
       };
       document.getElementById('retakeBtn').onclick = function () {
         p.removeAttribute('src'); p.style.display = 'none'; v.style.display = 'block';
         boxes.innerHTML = ''; svg.innerHTML = ''; items = []; frozen = false;
         if (v.srcObject) v.play().catch(function () {});
+        manualFocusPct = null;
+        focusLabel.textContent = '초점 자동';
         applyFocus(lastFocusPt.x, lastFocusPt.y, 'continuous');
         msg.textContent = '다시 찍기 준비 완료';
       };
@@ -517,25 +558,9 @@
         }
         var prev = stream;
         msg.textContent = '고해상도 카메라 연결 시도...';
-        var baseVideo = {
-          facingMode: { ideal: 'environment' },
-          width: { ideal: 3840 },
-          height: { ideal: 2160 },
-          focusMode: { ideal: 'continuous' }
-        };
-        navigator.mediaDevices.getUserMedia({ video: baseVideo, audio: false })
-          .catch(function () {
-            return navigator.mediaDevices.getUserMedia({
-              video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1440 } },
-              audio: false
-            });
-          })
-          .catch(function () {
-            return navigator.mediaDevices.getUserMedia({
-              video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
-              audio: false
-            });
-          })
+        navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 }, focusMode: { ideal: 'continuous' } }, audio: false })
+          .catch(function () { return navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1440 } }, audio: false }); })
+          .catch(function () { return navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }); })
           .catch(function () { return navigator.mediaDevices.getUserMedia({ video: true, audio: false }); })
           .then(function (s) {
             stopStreamOnly(prev);
@@ -548,27 +573,26 @@
           .then(function () {
             applyFocus(0.5, 0.5, 'continuous');
             applyZoom(currentZoom);
-            var w = v.videoWidth || 0, h = v.videoHeight || 0;
-            msg.textContent = '카메라 켜짐' + (w && h ? ' (' + w + 'x' + h + ')' : '');
+            msg.textContent = '카메라 켜짐 (' + (v.videoWidth || 0) + 'x' + (v.videoHeight || 0) + ')';
           })
           .catch(function (e) { msg.textContent = '카메라 오류: ' + (e && e.name ? e.name : '연결 실패'); });
       };
 
-      document.getElementById('scanBtn').onclick = function () {
+      scanBtn.onclick = function () {
         if (isScanning) return;
         var k = getKey();
         if (!k) { msg.textContent = '[API]에서 키를 저장하세요.'; return; }
         if (!frozen && !v.videoWidth) { msg.textContent = '먼저 [카메라]를 누르세요.'; return; }
+
         isScanning = true;
+        scanBtn.disabled = true;
         var t0 = performance.now();
 
         var captureStep = frozen
           ? Promise.resolve((p.src.split(',')[1] || ''))
           : (function () {
-              msg.textContent = '초점 고정 대기 중...';
-              return applyFocus(lastFocusPt.x, lastFocusPt.y, 'single-shot').then(function () {
-                return new Promise(function (resolve) { setTimeout(resolve, 450); });
-              }).then(function () {
+              msg.textContent = '초점 맞추는 중...';
+              return waitForFocusAndFrame().then(function () {
                 var vw = v.videoWidth, vh = v.videoHeight;
                 var hwZoom = !!(track && caps.zoom && Number(caps.zoom.max) > (Number(caps.zoom.min) || 1));
                 var crop = (!hwZoom && currentZoom > 1) ? (1 / currentZoom) : 1;
@@ -599,8 +623,10 @@
             })();
 
         var activeModel = '';
+        var extractedLines = [];
+
         captureStep.then(function (b64) {
-          msg.textContent = '1차 고해상도 스캔 중...';
+          msg.textContent = '1/2 사진 → 텍스트 변환(OCR) 중...';
           var getModel = cachedModelName
             ? Promise.resolve(cachedModelName)
             : fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(k), { referrerPolicy: 'no-referrer' })
@@ -615,63 +641,63 @@
 
           return getModel.then(function (modelName) {
             activeModel = modelName;
-            var prompt =
-              '한국어 문서 검수관입니다. 흐린 글자·받침·문장 끝 마침표(.)를 정확히 읽고 판별하세요.\n' +
-              'type 분류 기준:\n' +
-              '- missing_period: 문장 구조는 자연스러우나 끝 마침표(.)만 빠짐\n' +
-              '- bad_sentence: 잘못 쓴 문장(비문, 주술 불일치, 조사/어미 오류)\n' +
-              '- double_space: 두 칸 이상 띄어쓰기\n' +
-              '- typo: 오탈자\n' +
-              'JSON만 반환: {"findings":[{"type":"missing_period|bad_sentence|double_space|typo","original":"원문","suggestion":"교정안","reason":"20자 내외 이유","start_x":240,"start_y":420}]}';
+            var ocrPrompt =
+              '이미지 속 문서를 교정하지 말고 보이는 그대로 텍스트로 변환하세요. ' +
+              '연속 공백(두 칸 이상)과 마침표(.) 유무·줄바꿈을 임의로 고치지 마세요. ' +
+              'JSON만 반환: {"lines":["줄1","줄2"]}';
             return fetch('https://generativelanguage.googleapis.com/v1beta/' + modelName + ':generateContent?key=' + encodeURIComponent(k), {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               referrerPolicy: 'no-referrer',
-              body: JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }], generationConfig: { temperature: 0.1, responseMimeType: 'application/json' } })
-            })
-              .then(function (r) { return r.json(); })
-              .then(function (res) {
-                var txt = (res.candidates && res.candidates[0] && res.candidates[0].content && res.candidates[0].content.parts && res.candidates[0].content.parts[0] && res.candidates[0].content.parts[0].text) || '{}';
-                var obj = {};
-                try { obj = parseJsonLoose(txt); } catch (_) { obj = {}; }
-                var baseList = Array.isArray(obj.findings) ? obj.findings : [];
-
-                if (baseList.length > 0) {
-                  msg.textContent = '2차 크롭 정밀 판독 중...';
-                  return refineFindingsWithCrops(activeModel, k, p, baseList);
-                }
-
-                msg.textContent = '마침표 누락 재검사 중...';
-                var periodPrompt =
-                  '이미지 속 모든 문장을 줄 단위로 읽고, 문장 끝이 명사형(함/임/기/음 등)인데 마침표(.)가 빠진 곳을 빠짐없이 찾으세요. ' +
-                  'JSON만 반환: {"findings":[{"type":"missing_period","original":"원문","suggestion":"원문.","reason":"문장 끝 마침표 누락","start_x":500,"start_y":500}]}';
-
-                return fetch('https://generativelanguage.googleapis.com/v1beta/' + activeModel + ':generateContent?key=' + encodeURIComponent(k), {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  referrerPolicy: 'no-referrer',
-                  body: JSON.stringify({
-                    contents: [{ parts: [{ text: periodPrompt }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }],
-                    generationConfig: { temperature: 0.0, responseMimeType: 'application/json' }
-                  })
-                })
-                  .then(function (r) { return r.json(); })
-                  .then(function (r2) {
-                    var t2 = (r2.candidates && r2.candidates[0] && r2.candidates[0].content && r2.candidates[0].content.parts && r2.candidates[0].content.parts[0] && r2.candidates[0].content.parts[0].text) || '{}';
-                    var o2 = parseJsonLoose(t2);
-                    return Array.isArray(o2.findings) ? o2.findings : [];
-                  })
-                  .catch(function () { return []; });
-              });
+              body: JSON.stringify({ contents: [{ parts: [{ text: ocrPrompt }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }], generationConfig: { temperature: 0.0, responseMimeType: 'application/json' } })
+            });
           });
         })
+          .then(function (r) { return r.json(); })
+          .then(function (res) {
+            var txt = (res.candidates && res.candidates[0] && res.candidates[0].content && res.candidates[0].content.parts && res.candidates[0].content.parts[0] && res.candidates[0].content.parts[0].text) || '{}';
+            var ocrObj = parseJsonLoose(txt);
+            extractedLines = Array.isArray(ocrObj.lines) ? ocrObj.lines : [];
+            lastExtractedText = extractedLines.join('\n');
+            ocrTextView.textContent = lastExtractedText || '(인식된 텍스트 없음)';
+
+            if (!lastExtractedText.trim()) return [];
+
+            msg.textContent = '2/2 변환된 텍스트 검토 중...';
+            var customRules = loadCustomRules();
+            var ruleBlock = customRules.length
+              ? ('[최우선 정정 지침]\n' + customRules.map(function (r, idx) { return (idx + 1) + '. ' + r.rule; }).join('\n') + '\n')
+              : '';
+
+            var reviewPrompt =
+              ruleBlock +
+              '아래는 스캔 문서에서 변환한 텍스트입니다. 이 텍스트만 기준으로 검토하세요.\n' +
+              'type 분류: missing_period(끝 마침표 누락), bad_sentence(비문·주술 불일치·어색한 문장), double_space(두 칸 이상 띄어쓰기), typo(오탈자·맞춤법)\n' +
+              'JSON만 반환: {"findings":[{"type":"missing_period|bad_sentence|double_space|typo","original":"원문","suggestion":"교정안","reason":"20자 내외 이유","start_x":220,"start_y":350}]}\n' +
+              '텍스트:\n' + lastExtractedText;
+
+            return fetch('https://generativelanguage.googleapis.com/v1beta/' + activeModel + ':generateContent?key=' + encodeURIComponent(k), {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              referrerPolicy: 'no-referrer',
+              body: JSON.stringify({ contents: [{ parts: [{ text: reviewPrompt }] }], generationConfig: { temperature: 0.1, responseMimeType: 'application/json' } })
+            })
+              .then(function (r) { return r.json(); })
+              .then(function (r2) {
+                var t2 = (r2.candidates && r2.candidates[0] && r2.candidates[0].content && r2.candidates[0].content.parts && r2.candidates[0].content.parts[0] && r2.candidates[0].content.parts[0].text) || '{}';
+                var o2 = parseJsonLoose(t2);
+                var localIssues = inspectTextLocally(extractedLines);
+                var aiIssues = Array.isArray(o2.findings) ? o2.findings : [];
+                return localIssues.concat(aiIssues);
+              });
+          })
           .then(function (finalFindings) {
             renderFindings(finalFindings);
             ctx.clearRect(0, 0, c.width, c.height);
-            msg.textContent = '완료 (' + finalFindings.length + '건 · ' + ((performance.now() - t0) / 1000).toFixed(1) + '초)';
+            msg.textContent = '완료 (' + finalFindings.length + '건 · ' + ((performance.now() - t0) / 1000).toFixed(1) + '초) — 상단 [텍스트]로 OCR 확인 가능';
           })
-          .catch(function (e) { msg.textContent = '오류: ' + (e && e.message ? e.message : '실패'); })
-          .finally(function () { isScanning = false; });
+          .catch(function (e) { showErr(e && e.message ? e.message : '스캔 실패'); msg.textContent = '스캔 실패'; })
+          .finally(function () { isScanning = false; scanBtn.disabled = false; });
       };
     })();
   </script>
